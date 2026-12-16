@@ -94,7 +94,7 @@ The 2026 OpenAI paper concerns a **fixed-tape Turing-machine** bit-complexity bo
 
 Input **texture** also matters: limb nonzero-density, Hamming weight, carry-chain depth, reciprocal/square/sparse/imbalanced shape, and arithmetically defined families (repunit and near powers of two, finite-field residues, resultant/discriminant coefficients, and number-theoretic sequences). Record data-generating *definitions*, not just a pile of big literals. Do not describe random field elements as elliptic-curve point coordinates without checking the curve equation.
 
-The companion reading shelf lives in [ComputerScience books](https://github.com/walnut-burgundy/computer-science/tree/how-long%2Bhow-wide/books); [Seifert arithmetic topology](https://github.com/isomorphismes/seifert/tree/main/books); and [Fulton sources](https://github.com/walnut-burgundy/fulton/tree/main/sources).
+The companion reading shelf lives in [ComputerScience books](https://github.com/walnut-burgundy/computer-science/tree/how-long%2Bhow-wide/books); [Seifert arithmetic topology](https://github.com/isomorphismes/seifert/tree/seifert/books); and [Fulton sources](https://github.com/walnut-burgundy/fulton/tree/fulton/sources).
 
 ## Qualitative signatures (initial experiment)
 

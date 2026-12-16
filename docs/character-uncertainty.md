@@ -4,9 +4,9 @@ Status: ICK design note, 2026-10-06. This extends the repository's work on seman
 
 ## Companion notes
 
-- [Econometrician in a Box](https://github.com/bl4ckb4ll/econometrician/blob/main/notes/character-uncertainty.md)
+- [Econometrician in a Box](https://github.com/bl4ckb4ll/econometrician/blob/econometrician/notes/character-uncertainty.md)
 - [Idriç](https://github.com/isomorphisms/Idric/blob/Idriç/_/character-uncertainty.md)
-- [ARM Thumb](https://github.com/fuego-ironworks/idric-arm-thumb/blob/main/_/character-uncertainty.md)
+- [ARM Thumb](https://github.com/fuego-ironworks/idric-arm-thumb/blob/idric-arm-thumb/_/character-uncertainty.md)
 
 ## Semantic boundary
 
