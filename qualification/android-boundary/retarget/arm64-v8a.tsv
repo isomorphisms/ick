@@ -1,0 +1,8 @@
+buffer_le	0000803f0000004000008040
+budget_bytes	12
+abi	arm64-v8a
+elf	ELF64 AArch64
+ick	aarch64-linux-gnu-gcc -ffixed-x18
+pointer_bytes	8
+load_offset	4
+loaded_le	00000040

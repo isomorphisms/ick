@@ -24,6 +24,7 @@ See:
 - [`docs/native-polar-float128.md`](docs/native-polar-float128.md) for native binary128 math and complex storage qualification.
 - [`docs/c-division-glyph.md`](docs/c-division-glyph.md) for Icky C `÷` division.
 - [`docs/android-release-gate.md`](docs/android-release-gate.md) for the Android/F-Droid compiler qualification matrix.
+- [ARM retarget regression](qualification/android-boundary/retarget/README.md) for a Float32 load, pointer layout and relocation checks.
 - [`docs/bootstrap-generators.md`](docs/bootstrap-generators.md) for Bison/Yacc, retained gengtype Flex generation and ICKY's unimplemented integration boundary.
 - [`docs/imprecise-types.md`](docs/imprecise-types.md) for the five low-precision numeric types.
 - [`docs/circle96.md`](docs/circle96.md) for finite Circle96 machine geometry.

@@ -1,0 +1,8 @@
+buffer_le	0000803f0000004000008040
+budget_bytes	12
+abi	armeabi-v7a
+elf	ELF32 ARM
+ick	arm-linux-gnueabi-gcc -march=armv7-a -mthumb -mfpu=neon -mfloat-abi=softfp
+pointer_bytes	4
+load_offset	4
+loaded_le	00000040

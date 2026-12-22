@@ -242,6 +242,73 @@ jobs:
           grep -q 'Machine:' /tmp/plain.elf
           grep -Fq '${{ matrix.elf_machine }}' /tmp/plain.elf
 
+      - name: Verify Retarget against ICK objects
+        if: matrix.abi == 'armeabi-v7a' || matrix.abi == 'arm64-v8a'
+        shell: bash
+        env:
+          ABI: ${{ matrix.abi }}
+          TARGET: ${{ matrix.gnu_target }}
+          FLAGS: ${{ matrix.target_flags }}
+          CLASS: ${{ matrix.elf_class }}
+          MACHINE: ${{ matrix.elf_machine }}
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          probe=qualification/android-boundary/retarget
+          out="$RUNNER_TEMP/retarget-$ABI"
+          mkdir "$out"
+          ick="$GITHUB_WORKSPACE/stage/bin/$TARGET-gcc"
+          test "$("$ick" -dumpmachine)" = "$TARGET"
+          case "$ABI" in
+            armeabi-v7a) width=4; other=arm64-v8a ;;
+            arm64-v8a) width=8; other=armeabi-v7a ;;
+            *) exit 2 ;;
+          esac
+          # Bind the full captured Idriç plan to this matrix row before use.
+          {
+            printf 'buffer_le\t0000803f0000004000008040\nbudget_bytes\t12\n'
+            printf 'abi\t%s\nelf\t%s %s\nick\t%s-gcc %s\n' "$ABI" "$CLASS" "$MACHINE" "$TARGET" "$FLAGS"
+            printf 'pointer_bytes\t%s\nload_offset\t4\nloaded_le\t00000040\n' "$width"
+          } > "$out/matrix.tsv"
+          cmp "$probe/$ABI.tsv" "$out/matrix.tsv"
+          read -r -a command < <(awk -F '\t' '$1 == "ick" {print $2}' "$probe/$ABI.tsv")
+          test "${command[0]}" = "$TARGET-gcc"
+          flags=("${command[@]:1}")
+          sha256sum "$ick" "$("$ick" -print-prog-name=cc1)" "$probe/load.c" > "$out/inputs.sha256"
+          git rev-parse HEAD > "$out/revision"
+          observe() {
+            local name=$1 expected=$2 actual
+            shift 2
+            "$ick" "${flags[@]}" -std=c11 -O2 -fPIC -Wall -Wextra -Werror "$@" -c "$probe/load.c" -o "$out/$name.o"
+            "$TARGET-readelf" -WhsAr -x .layout -x .samples -x .slot -x .text.load "$out/$name.o" > "$out/$name.txt"
+            "$TARGET-objdump" -dr "$out/$name.o" > "$out/$name.dis"
+            actual=$(awk -v abi="$ABI" -f "$probe/observe.awk" "$out/$name.txt")
+            printf '%s\t%s\t%s\n' "$name" "$expected" "$actual" | tee -a "$out/results.tsv"
+            test "$actual" = "$expected"
+          }
+          observe canonical pass
+          test "$(awk -v abi="$other" -f "$probe/observe.awk" "$out/canonical.txt")" = identity
+          observe different-word payload -DSECOND=5.0f
+          observe wrong-symbol relocation -DREFERENT=decoy
+          observe wrong-addend relocation -DINDEX=2
+          observe wrong-load load -DLOAD_INDEX=2
+          observe packed-field layout -fpack-struct=1
+          # Same source error on both ABIs. Only the wider pointer exposes it.
+          if test "$width" = 4; then
+            observe arm-state isa -marm
+            observe pointer-stride pass '-DLOAD_INDEX=(sizeof(void *) >> 2)'
+          else
+            observe pointer-stride load '-DLOAD_INDEX=(sizeof(void *) >> 2)'
+          fi
+
+      - name: Retain Retarget objects and independent observations
+        if: always() && (matrix.abi == 'armeabi-v7a' || matrix.abi == 'arm64-v8a')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: retarget-${{ matrix.abi }}-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/retarget-${{ matrix.abi }}/
+          if-no-files-found: error
+
       - name: Compile C assignment-arrow regression with the owned ICK
         run: ./stage/bin/${{ matrix.gnu_target }}-gcc ${{ matrix.target_flags }} -std=c11 -O2 -Wall -Wextra -Werror -fPIC -c source/gcc/testsuite/gcc.dg/ick-assignment-arrow.c -o /tmp/ick-assignment-arrow.o
       - name: Compile C multiplication regression with the owned ICK

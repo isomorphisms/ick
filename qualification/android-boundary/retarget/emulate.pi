@@ -1,0 +1,64 @@
+"""Optional leaf execution on objects already checked by observe.awk."""
+import sys
+import subprocess
+import tempfile
+import unicorn
+from builtins import AssertionError, hex
+from pathlib import Path
+from unicorn import arm_const, arm64_const
+
+args ∈ list[str] ← sys.argv
+if len(args) != 3:
+    sys.exit("usage: emulate.pi RETARGET_DIRECTORY TARGET_OBJCOPY")
+root ∈ Path ← Path(args[1])
+thumb ∈ bool ← str(root.name) == "retarget-armeabi-v7a"
+if not thumb and str(root.name) != "retarget-arm64-v8a":
+    sys.exit("unknown ABI directory")
+
+def section(name ∈ str, key ∈ str) → bytes:
+    with tempfile.TemporaryDirectory() as folder:
+        output ∈ Path ← Path(folder).joinpath("section")
+        subprocess.run([args[2], "-O", "binary", "-j", key, str(root.joinpath(name + ".o")), str(output)], check=True)
+        return output.read_bytes()
+
+def run(name ∈ str, expected ∈ int) → None:
+    code ∈ bytes ← section(name, ".text.load")
+    data ∈ bytes ← section(name, ".samples")
+    if len(data) != 12 or not code:
+        raise AssertionError(name + " missing section")
+    start ∈ int ← 4096
+    address ∈ int ← 8192
+    stop ∈ int ← 6144
+    arch ∈ int ← unicorn.UC_ARCH_ARM64
+    mode ∈ int ← unicorn.UC_MODE_ARM
+    if thumb:
+        arch ← unicorn.UC_ARCH_ARM
+        mode ← unicorn.UC_MODE_THUMB
+    machine ∈ object ← unicorn.Uc(arch, mode)
+    result ∈ int ← arm64_const.UC_ARM64_REG_S0
+    pc ∈ int ← arm64_const.UC_ARM64_REG_PC
+    if thumb:
+        machine.reg_write(arm_const.UC_ARM_REG_R0, address)
+        machine.reg_write(arm_const.UC_ARM_REG_LR, stop + 1)
+        result ← arm_const.UC_ARM_REG_R0
+        pc ← arm_const.UC_ARM_REG_PC
+    else:
+        machine.reg_write(arm64_const.UC_ARM64_REG_X0, address)
+        machine.reg_write(arm64_const.UC_ARM64_REG_LR, stop)
+    machine.mem_map(start, 4096)
+    machine.mem_map(address, 4096, unicorn.UC_PROT_READ)
+    machine.mem_write(start, code)
+    machine.mem_write(address, data)
+    machine.emu_start(start + int(thumb), stop, count=8)
+    actual ∈ int ← int(machine.reg_read(result))
+    if int(machine.reg_read(pc)) != stop or actual != expected:
+        raise AssertionError(name + " failed to return expected bits " + str(expected) + ", got " + str(actual))
+    print(name, hex(actual))
+
+run("canonical", 0x40000000)
+run("different-word", 0x40a00000)
+run("wrong-load", 0x40800000)
+if thumb:
+    run("pointer-stride", 0x40000000)
+else:
+    run("pointer-stride", 0x40800000)
