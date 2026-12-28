@@ -50,9 +50,14 @@ $(foreach case,$(REFUSALS),$(eval $(call negative,$(case))))
 .PHONY: math-diagnostics
 math-diagnostics: $(addprefix refuse-,$(CONSTANTS) $(MATH_GLYPHS))
 	! grep -E 'stray|internal compiler error' $(foreach case,$(CONSTANTS) $(MATH_GLYPHS),"$(BUILD)/refuse-$(case).log")
-	! timeout 30 "$(ICK)" $(OPTIONS) -DCASE=20 -c "$(CASES)/negative.c" -o "$(BUILD)/outside.o" > "$(BUILD)/outside.log" 2>&1
+	! timeout 30 "$(ICK)" -DCASE=20 -c "$(CASES)/negative.c" -o "$(BUILD)/ordinary.o" > "$(BUILD)/ordinary.log" 2>&1
+	! timeout 30 "$(ICK)" $(OPTIONS) -DCASE=21 -c "$(CASES)/negative.c" -o "$(BUILD)/outside.o" > "$(BUILD)/outside.log" 2>&1
+	test ! -e "$(BUILD)/ordinary.o"
 	test ! -e "$(BUILD)/outside.o"
-	grep -F 'stray' "$(BUILD)/outside.log"
+	grep -F 'error:' "$(BUILD)/ordinary.log"
+	grep -F 'return 010 ∞;' "$(BUILD)/ordinary.log"
+	! grep -E 'ICKY_|internal compiler error' "$(BUILD)/ordinary.log"
+	cmp "$(BUILD)/ordinary.log" "$(BUILD)/outside.log"
 remap-diagnostics: refuse-9 refuse-10
 	grep ICKY_EXPANSION_MAP "$(BUILD)/refuse-9.log"
 	grep ICKY_EXPANSION_MAP "$(BUILD)/refuse-10.log"

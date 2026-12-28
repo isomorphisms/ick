@@ -40,6 +40,12 @@ int f(void) { return __builtin_icky(x ∈ A); }
 int f(void) { return __builtin_icky(A ∋ x); }
 #elif CASE == 19
 int f(void) { return __builtin_icky(√−1); }
-#elif CASE == 20
-int f(void) { return __builtin_icky(010) ∞; }
+#elif CASE == 20 || CASE == 21
+int f(void)
+{
+#if CASE == 21
+  (void) __builtin_icky(010);
+#endif
+  return 010 ∞;
+}
 #endif

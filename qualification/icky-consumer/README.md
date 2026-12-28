@@ -22,8 +22,9 @@ the builtin, even a declared C identifier spelled `ε` has the constant role.
 ICK defines no C type or value for either constant. A valid tree containing
 one therefore gives `ICKY_CONSTANT_UNSUPPORTED` and produces no object.
 Other well-formed unsupported expressions such as `x ∈ A`, `A ∋ x` and `√−1`
-give `ICKY_AST_UNSUPPORTED`. Ordinary C retains its identifier and stray
-character handling outside the builtin.
+give `ICKY_AST_UNSUPPORTED`. The tests use an ordinary C variable named
+`ε` and compare the full diagnostic for a misplaced `∞` in ordinary C
+with and without a preceding builtin call.
 
 CPP token spellings are copied before ICK's existing Unicode operator lowering.
 The immutable parser buffer joins those exact spellings with single spaces.
