@@ -17,6 +17,22 @@ inline bool constant_spelling (const std::string &written)
   return written == "\xce\xb5" || written == "\xe2\x88\x9e"; /* ε, ∞ */
 }
 
+/* CPP accepts a wider set of identifiers than ICKY's nameFromString.
+   Check the entire leaf against that ASCII domain, independent of locale.  */
+inline bool name_spelling (const std::string &written)
+{
+  if (written.empty ()) return false;
+  for (size_t i = 0; i < written.size (); ++i)
+    {
+      unsigned char c = written[i];
+      if (c == '_' || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+          || (i != 0 && c >= '0' && c <= '9'))
+        continue;
+      return false;
+    }
+  return true;
+}
+
 struct lexeme
 {
   lexeme_kind kind;
@@ -247,6 +263,8 @@ class reader
       return refusal (problem, "ICKY_SOURCE_SPELLING");
     if ((result.kind == node_kind::constant) != constant_spelling (written))
       return refusal (problem, "ICKY_CONSTANT_SPELLING");
+    if (result.kind == node_kind::name && !name_spelling (written))
+      return refusal (problem, "ICKY_NAME_SPELLING");
     result.value = row[10];
     return true;
   }

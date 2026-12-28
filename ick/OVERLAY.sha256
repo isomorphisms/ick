@@ -11,7 +11,7 @@ af5c65b0b0a8119e5cbf5a543a695576435b4b447eca51a3382483306dc86afe  ick/source/gcc
 4899484bb96f27353366f1ea667bacbf775a42b8a210f0fb43beeabf8b52b537  ick/source/gcc/c/c-typeck.cc
 e79306adbfa5904ae520e36d03c52e693bb04b61c0ed2b11256b6a11edb91e75  ick/source/gcc/c/ick-android-availability.h
 61bd862db03bebabe16a4a39ac31b4dac468bd92ea26158b5104751d56c176b1  ick/source/gcc/c/icky-consumer.h
-ba3ee81b47721848df97fa4d15cd5ea8a8d82feb3dc074f4f3edb4f7f16b32ec  ick/source/gcc/c/icky-protocol.h
+b709b08f5265ace3e3712943e7c383002209bb7419da13273698a17f23433e4e  ick/source/gcc/c/icky-protocol.h
 7cff7d25749dd6fe107c5c7d4505c04c16098714434bafbec366918350bbd382  ick/source/gcc/fold-const.cc
 12a9e91b53649c6c6773f19359aff9fdee6da0fda23264fe7c9e995ffd288e4e  ick/source/gcc/gimple-fold.cc
 85b6a87aebfa02b41f80bb86278effefc109432fb8a730f5d3c94557a3d8484e  ick/source/gcc/ipa-icf.cc

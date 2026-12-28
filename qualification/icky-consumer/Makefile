@@ -13,8 +13,9 @@ REFUSALS := 2 3 4 5 6 7 8 9 10
 CONSTANTS := 11 12 13 14 15 16
 MATH_GLYPHS := 17 18 19
 REFUSALS += $(CONSTANTS) $(MATH_GLYPHS)
+PARSER_CASES := 1 7 $(CONSTANTS) $(MATH_GLYPHS) 22
 .PHONY: all protocol $(addprefix run-,$(LEVELS)) $(addprefix refuse-,$(REFUSALS)) parser-refusals mutants
-all: protocol $(addprefix run-,$(LEVELS)) $(addprefix refuse-,$(REFUSALS)) parser-refusals mutants remap-diagnostics math-diagnostics
+all: protocol $(addprefix run-,$(LEVELS)) $(addprefix refuse-,$(REFUSALS)) parser-refusals mutants math-diagnostics
 $(BUILD):
 	mkdir -p "$@"
 protocol: | $(BUILD)
@@ -25,6 +26,8 @@ protocol: | $(BUILD)
 	printf '%s' '∞' > "$(BUILD)/infinity.icky"
 	printf '%s' '− ∞' > "$(BUILD)/minus-infinity.icky"
 	printf '%s' 'x ← ( ε )' > "$(BUILD)/grouped.icky"
+	printf '%s' '_aZ09' > "$(BUILD)/name.icky"
+	$(PARSER) --parse-v3 "$(BUILD)/name.icky" > "$(BUILD)/name.tsv"
 	$(PARSER) --parse-v3 "$(BUILD)/epsilon.icky" > "$(BUILD)/epsilon.tsv"
 	$(PARSER) --parse-v3 "$(BUILD)/infinity.icky" > "$(BUILD)/infinity.tsv"
 	$(PARSER) --parse-v3 "$(BUILD)/minus-infinity.icky" > "$(BUILD)/minus-infinity.tsv"
@@ -38,37 +41,55 @@ run-$(1): | $(BUILD)
 	"$(BUILD)/positive-$(1)"
 endef
 $(foreach level,$(LEVELS),$(eval $(call positive,$(level))))
+# Match the first error line only. A later diagnostic cannot rescue a mismatch.
+diagnostic = grep -m1 'error:' "$(BUILD)/$(1).log" | grep -E ': error: $(if $(filter ICKY_%,$(2)),ICKY source lane refused: )$(2)$$'
+
+# $(1) receipt name, $(2) case, $(3) provider options, $(4) expected first
+# error, $(5) optional disposable source.  A timeout or crash is never a pass.
+define reject
+	status=0; LC_ALL=C.UTF-8 timeout 30 "$(ICK)" $(3) -DCASE=$(2) -c "$(or $(5),$(CASES)/negative.c)" -o "$(BUILD)/$(1).o" > "$(BUILD)/$(1).log" 2>&1 || status=$$?; test "$$status" -eq 1
+	test ! -e "$(BUILD)/$(1).o"
+	! grep -E 'internal compiler error|fatal error:' "$(BUILD)/$(1).log"
+	$(call diagnostic,$(1),$(4))
+endef
+
+refuse-2 refuse-5 refuse-6: expected := ICKY_TOKEN_UNSUPPORTED
+# The neighboring arrow fails in the lexer before any follow-on AST error.
+refuse-3: expected := stray .* in program
+refuse-4 refuse-8 refuse-9 refuse-10: expected := ICKY_EXPANSION_MAP
+refuse-7: expected := assignment of read-only variable .x.
 $(addprefix refuse-,$(CONSTANTS)): expected := ICKY_CONSTANT_UNSUPPORTED
 $(addprefix refuse-,$(MATH_GLYPHS)): expected := ICKY_AST_UNSUPPORTED
-define negative
-refuse-$(1): | $(BUILD)
-	! timeout 30 "$(ICK)" $(OPTIONS) -DCASE=$(1) -c "$(CASES)/negative.c" -o "$(BUILD)/refuse-$(1).o" > "$(BUILD)/refuse-$(1).log" 2>&1
-	test ! -e "$(BUILD)/refuse-$(1).o"
-	grep -E '$$(or $$(expected),ICKY_|read-only)' "$(BUILD)/refuse-$(1).log"
-endef
-$(foreach case,$(REFUSALS),$(eval $(call negative,$(case))))
-.PHONY: math-diagnostics
-math-diagnostics: $(addprefix refuse-,$(CONSTANTS) $(MATH_GLYPHS))
-	! grep -E 'stray|internal compiler error' $(foreach case,$(CONSTANTS) $(MATH_GLYPHS),"$(BUILD)/refuse-$(case).log")
-	! timeout 30 "$(ICK)" -DCASE=20 -c "$(CASES)/negative.c" -o "$(BUILD)/ordinary.o" > "$(BUILD)/ordinary.log" 2>&1
-	! timeout 30 "$(ICK)" $(OPTIONS) -DCASE=21 -c "$(CASES)/negative.c" -o "$(BUILD)/outside.o" > "$(BUILD)/outside.log" 2>&1
-	test ! -e "$(BUILD)/ordinary.o"
-	test ! -e "$(BUILD)/outside.o"
-	grep -F 'error:' "$(BUILD)/ordinary.log"
-	grep -F 'return 010 ∞;' "$(BUILD)/ordinary.log"
-	! grep -E 'ICKY_|internal compiler error' "$(BUILD)/ordinary.log"
-	cmp "$(BUILD)/ordinary.log" "$(BUILD)/outside.log"
+$(addprefix refuse-,$(REFUSALS)): refuse-%: | $(BUILD) absent-provider
+	$(call reject,$@,$*,$(OPTIONS),$(or $(expected),$(error No expected diagnostic for $@)))
+	! $(call diagnostic,absent,$(expected))
+
+.PHONY: math-diagnostics remap-diagnostics
 remap-diagnostics: refuse-9 refuse-10
-	grep ICKY_EXPANSION_MAP "$(BUILD)/refuse-9.log"
-	grep ICKY_EXPANSION_MAP "$(BUILD)/refuse-10.log"
-parser-refusals: | $(BUILD)
-	! timeout 30 "$(ICK)" -DCASE=1 -c "$(CASES)/negative.c" -o "$(BUILD)/missing.o" > "$(BUILD)/missing.log" 2>&1
-	grep ICKY_PARSER_REQUIRED "$(BUILD)/missing.log"
-	! timeout 30 "$(ICK)" -ficky-parser=/usr/bin/true -DCASE=1 -c "$(CASES)/negative.c" -o "$(BUILD)/noop.o" > "$(BUILD)/noop.log" 2>&1
-	grep ICKY_PROTOCOL_BOUNDARY "$(BUILD)/noop.log"
-	! timeout 30 "$(ICK)" -ficky-parser=/missing/icky-parser -DCASE=1 -c "$(CASES)/negative.c" -o "$(BUILD)/absent.o" > "$(BUILD)/absent.log" 2>&1
-	grep ICKY_PARSER_EXECUTION "$(BUILD)/absent.log"
-mutants: | $(BUILD)
+math-diagnostics: $(addprefix refuse-,$(CONSTANTS) $(MATH_GLYPHS))
+	! grep -E 'stray' $(foreach case,$(CONSTANTS) $(MATH_GLYPHS),"$(BUILD)/refuse-$(case).log")
+	$(call reject,ordinary,20,,.+)
+	$(call reject,outside,21,$(OPTIONS),.+)
+	grep -F 'return 010 ∞;' "$(BUILD)/ordinary.log"
+	! grep -F 'ICKY_' "$(BUILD)/ordinary.log"
+	cmp "$(BUILD)/ordinary.log" "$(BUILD)/outside.log"
+
+# If the frontend refuses a constant or assignment without consulting ICKY,
+# the empty provider cannot change its first diagnostic as required here.
+.PHONY: absent-provider $(addprefix noop-,$(PARSER_CASES))
+absent-provider: | $(BUILD)
+	$(call reject,absent,1,-ficky-parser=/missing/icky-parser,ICKY_PARSER_EXECUTION)
+$(addprefix noop-,$(PARSER_CASES)): noop-%: | $(BUILD)
+	$(call reject,$(if $(filter 1,$*),noop,$@),$*,-ficky-parser=/usr/bin/true,ICKY_PROTOCOL_BOUNDARY)
+parser-refusals: absent-provider $(addprefix noop-,$(PARSER_CASES)) | $(BUILD)
+	$(call reject,missing,1,,ICKY_PARSER_REQUIRED)
+	# For invalid source the provider exits 1. Verify its own reason below.
+	$(call reject,invalid-name,22,$(OPTIONS),ICKY_PARSER_EXECUTION)
+	printf '%s' 'β' > "$(BUILD)/beta.icky"
+	status=0; $(PARSER) --parse-v3 "$(BUILD)/beta.icky" > "$(BUILD)/beta.tsv" || status=$$?; test "$$status" -eq 1
+	grep -E '^fatal[[:space:]].*unexpected-character[[:space:]].*ceb2$$' "$(BUILD)/beta.tsv"
+
+mutants: protocol | $(BUILD)
 	mkdir -p "$(BUILD)/mutants"
 	printf '%s' 010 > "$(BUILD)/mutants/input.icky"
 	$(PARSER) --parse-v3 "$(BUILD)/mutants/input.icky" > "$(BUILD)/mutants/golden.tsv"
@@ -76,12 +97,12 @@ mutants: | $(BUILD)
 	cp "$(BUILD)/mutants/frame" "$(BUILD)/mutants/span"
 	cp "$(BUILD)/mutants/frame" "$(BUILD)/mutants/truncated"
 	cp "$(BUILD)/mutants/frame" "$(BUILD)/mutants/changed-map"
-	! timeout 30 "$(ICK)" -ficky-parser="$(BUILD)/mutants/frame" -DCASE=1 -c "$(CASES)/negative.c" -o "$(BUILD)/frame.o" > "$(BUILD)/frame.log" 2>&1
-	grep ICKY_SOURCE_FRAME "$(BUILD)/frame.log"
-	! timeout 30 "$(ICK)" -ficky-parser="$(BUILD)/mutants/span" -DCASE=1 -c "$(CASES)/negative.c" -o "$(BUILD)/span.o" > "$(BUILD)/span.log" 2>&1
-	grep ICKY_SOURCE_SPAN "$(BUILD)/span.log"
-	! timeout 30 "$(ICK)" -ficky-parser="$(BUILD)/mutants/truncated" -DCASE=1 -c "$(CASES)/negative.c" -o "$(BUILD)/truncated.o" > "$(BUILD)/truncated.log" 2>&1
-	grep ICKY_PROTOCOL_BOUNDARY "$(BUILD)/truncated.log"
+	cp "$(BUILD)/mutants/frame" "$(BUILD)/mutants/epsilon-as-name"
+	cp "$(BUILD)/mutants/frame" "$(BUILD)/mutants/beta-as-name"
+	$(call reject,frame,1,-ficky-parser="$(BUILD)/mutants/frame",ICKY_SOURCE_FRAME)
+	$(call reject,span,1,-ficky-parser="$(BUILD)/mutants/span",ICKY_SOURCE_SPAN)
+	$(call reject,truncated,1,-ficky-parser="$(BUILD)/mutants/truncated",ICKY_PROTOCOL_BOUNDARY)
 	cp "$(CASES)/negative.c" "$(BUILD)/mutable.c"
-	! timeout 30 "$(ICK)" -ficky-parser="$(BUILD)/mutants/changed-map" -DCASE=1 -c "$(BUILD)/mutable.c" -o "$(BUILD)/changed-map.o" > "$(BUILD)/changed-map.log" 2>&1
-	grep ICKY_SOURCE_CHANGED "$(BUILD)/changed-map.log"
+	$(call reject,changed-map,1,-ficky-parser="$(BUILD)/mutants/changed-map",ICKY_SOURCE_CHANGED,$(BUILD)/mutable.c)
+	$(call reject,epsilon-as-name,11,-ficky-parser="$(BUILD)/mutants/epsilon-as-name",ICKY_CONSTANT_SPELLING)
+	$(call reject,beta-as-name,22,-ficky-parser="$(BUILD)/mutants/beta-as-name",ICKY_NAME_SPELLING)

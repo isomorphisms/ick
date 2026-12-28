@@ -86,3 +86,16 @@ Decode the entire tree before deciding whether GCC can compile it. No
 C type or value is specified for either constant, even when a C declaration
 uses the name ε. Keep these leaves out of GCC lookup and code generation.
 Exercise the real parser, mutated rows and compiler diagnostics separately.
+
+## Name validation and compiler refusals
+
+At the C++ boundary a V3 name binds an ASCII identifier to one CPP name
+token. Check the first byte and each subsequent byte against the public
+Idriç Name domain, independently of the provider. A synthetic name for β
+must fail even if the spelling, coordinates and C declaration all agree.
+An ordinary C β outside the builtin remains valid.
+
+For each negative case check the compiler exit status, absence of an object
+and the expected first diagnostic. Cross the same input with a different
+provider to distinguish parser use from early success or early refusal.
+Preserve the real provider output as the control for each changed record.

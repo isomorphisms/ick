@@ -15,6 +15,13 @@ conversions, target representation and code generation. Written `010` retains
 GCC's integer tree (eight); ICKY's decimal Nat ten checks spelling consistency
 and is never the C value.
 
+The reader checks every `name` leaf against ICKY's
+[`nameFromString`](https://github.com/dilapidated-shed/icky/blob/4165c6af32cd6f0e220eb59434129ab7cf790508/src/Name.idr).
+The initial byte must be an ASCII letter or underscore. Later bytes may
+also be ASCII digits. A provider that labels `β` as a name receives
+`ICKY_NAME_SPELLING` even if its source frame, coordinates and C binding
+agree. The same spelling can still name a variable in ordinary C.
+
 The V3 reader recognizes the mathematical constants `ε` and `∞` as distinct
 leaves. It checks the literal, UTF-8 spelling, span and token kind before
 the semantic decision. In `−∞` the minus remains a separate glyph. Inside
@@ -69,5 +76,18 @@ from the real Idriç parser. Hosted positive programs assert C octal/decimal
 semantics, names, groups, macros, comments and unchanged ordinary ICK syntax at
 O0/O2. Compiler refusals exercise unavailable/no-op parsers, unsupported source,
 neighboring glyph, fabricated maps, token paste and GCC's const assignment rule.
-This is K2 producer qualification. K3 still owns independent object/ABI oracles,
-unused-parser/wrong-result mutants and authenticated witness verification.
+The refusal checks require exit 1, no object and the intended first error.
+For example, case 7 must reach the read-only assignment error. Every case
+from 2 through 19 must also reject the missing-provider diagnostic as
+evidence. Cases that need the parser are run again with an empty provider.
+The first error must then move to the protocol boundary.
+
+The tests retain two deliberately altered streams alongside the real
+parser output. Both tag a noun as a name. One mislabels ε and the other
+uses β with consistent source bytes. The compiler must distinguish both
+from a valid constant that lacks a C value. The real parser's refusal of β
+is checked separately.
+
+This is K2 producer qualification. Independent K3 host checks cover program
+behavior, object ABI and the ignored-assignment counterexample. Registered
+execution and Android acceptance of this builtin are separate.

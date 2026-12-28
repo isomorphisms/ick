@@ -48,4 +48,6 @@ int f(void)
 #endif
   return 010 ∞;
 }
+#elif CASE == 22
+int f(void) { int β = 41; return __builtin_icky(β); }
 #endif

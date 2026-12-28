@@ -14,11 +14,20 @@ static std::string read (const std::string &path)
 }
 int main (int argc, char **argv)
 {
-  if (argc != 3 || std::string (argv[1]) != "--parse-v3" || read (argv[2]) != "010") return 2;
+  if (argc != 3 || std::string (argv[1]) != "--parse-v3") return 2;
   std::string executable = argv[0];
   size_t slash = executable.rfind ('/');
   if (slash == std::string::npos) return 2;
   std::string root = executable.substr (0, slash), mode = executable.substr (slash + 1);
+  std::string source = read (argv[2]);
+  if (mode == "beta-as-name" || mode == "epsilon-as-name")
+    {
+      /* Replay the same row tested directly against the native reader.  */
+      if (source != (mode == "beta-as-name" ? "β" : "ε")) return 2;
+      std::string forged = read (root + "/../" + mode + ".tsv");
+      return fwrite (forged.data (), 1, forged.size (), stdout) == forged.size () ? 0 : 2;
+    }
+  if (source != "010") return 2;
   std::string output = read (root + "/golden.tsv");
   if (mode == "truncated") output.resize (output.size () - 1);
   else if (mode == "frame")

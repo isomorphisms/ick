@@ -24,6 +24,12 @@ static std::string read (const char *path)
   if (ferror (file) || fclose (file)) exit (2);
   return bytes;
 }
+static void retain (const std::string &path, const std::string &bytes)
+{
+  FILE *file = fopen (path.c_str (), "wb");
+  if (!file || fwrite (bytes.data (), 1, bytes.size (), file) != bytes.size ()
+      || fclose (file)) exit (2);
+}
 static std::string replace (std::string text, const std::string &from,
                             const std::string &to)
 {
@@ -39,6 +45,56 @@ static bool consume (const std::string &source, const std::vector<lexeme> &token
   reader decoder (source, tokens, problem);
   node syntax;
   return decoder.decode (protocol, syntax) && admitted_plan (syntax, meaning, problem);
+}
+/* Give the reader a matching frame, token and leaf even in the negative
+   cases.  Reject the identifier itself, not an unrelated span mismatch.  */
+static void names (const std::string &directory)
+{
+  const std::string starts = "_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+  const std::string tails = starts + "0123456789";
+  bool first = true, rest = true;
+  for (unsigned byte = 0; byte != 256; ++byte)
+    {
+      const std::string one (1, static_cast<char> (byte));
+      const bool initial = starts.find (one) != std::string::npos;
+      const bool subsequent = tails.find (one) != std::string::npos;
+      first &= name_spelling (one) == initial && name_spelling (one + "A") == initial;
+      rest &= name_spelling ("x" + one) == subsequent
+              && name_spelling ("x" + one + "9") == subsequent;
+    }
+  check (!name_spelling (""), "empty-name");
+  check (first, "all-256-initial-bytes");
+  check (rest, "all-256-interior-and-final-bytes");
+  const std::string original = read ((directory + "/name.tsv").c_str ());
+  const std::string valid = "_aZ09";
+  for (const std::string spelling : {"_aZ09", "Ab_09", "x9_Z0", "0aZ09",
+                                      "12345", "$aZ09", "a_Z0$", "a-Z09"})
+    {
+      std::string protocol = replace (original, hex (valid), hex (spelling));
+      protocol = replace (protocol, valid + "\t" + hex (valid),
+                          spelling + "\t" + hex (spelling));
+      std::vector<lexeme> tokens = {{lexeme_kind::name, spelling, 0, spelling.size ()}};
+      std::string problem;
+      plan meaning;
+      bool accepted = consume (spelling, tokens, protocol, problem, meaning);
+      if (spelling == valid || spelling == "Ab_09" || spelling == "x9_Z0")
+        check (accepted && !meaning.assignment && meaning.value == 0,
+               "valid-mixed-ASCII-name");
+      else
+        check (!accepted && problem == "ICKY_NAME_SPELLING", "invalid-ASCII-name");
+    }
+  const std::string beta = "β";
+  std::string forged = read ((directory + "/epsilon.tsv").c_str ());
+  forged = replace (forged, "constant\t", "name\t");
+  retain (directory + "/epsilon-as-name.tsv", forged);
+  forged = replace (forged, "ceb5", "ceb2");
+  forged = replace (forged, "ε\tceb5", "β\tceb2");
+  retain (directory + "/beta-as-name.tsv", forged);
+  std::vector<lexeme> tokens = {{lexeme_kind::name, beta, 0, beta.size ()}};
+  std::string problem;
+  plan meaning;
+  check (!consume (beta, tokens, forged, problem, meaning)
+         && problem == "ICKY_NAME_SPELLING", "Unicode-C-name-outside-ICKY-domain");
 }
 static void constants (const std::string &directory)
 {
@@ -155,5 +211,6 @@ int main (int argc, char **argv)
   check (!consume (std::string ("\xc0\xaf"), tokens, protocol, problem, meaning)
          && problem == "ICKY_SOURCE_UTF8", "non-scalar-UTF8");
   constants (directory);
+  names (directory);
   printf ("assertions\t%u\n", assertions);
 }
