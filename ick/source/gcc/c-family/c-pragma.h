@@ -293,6 +293,8 @@ extern void pragma_lex_discard_to_eol ();
 				       nor translate them into execution
 				       character set.  */
 
+#define C_LEX_ICKY_MATH           4 /* Preserve ICKY math inside the builtin.  */
+
 /* This is not actually available to pragma parsers.  It's merely a
    convenient location to declare this function for c-lex, after
    having enum cpp_ttype declared.  */

@@ -217,6 +217,8 @@ struct GTY(()) c_parser {
      responsible for concatenating strings and translating to the
      execution character set as needed.  */
   bool lex_joined_string : 1;
+  /* Read otherwise stray mathematical symbols in the ICKY operand.  */
+  bool lex_icky_math : 1;
   /* True if, when the parser is concatenating string literals, it
      should translate them to the execution character set (false
      inside attributes).  */
@@ -342,8 +344,10 @@ c_lex_one_token (c_parser *parser, c_token *token, bool raw = false)
     {
       token->type = c_lex_with_flags (&token->value, &token->location,
 				      &token->flags,
-				      (parser->lex_joined_string
-				       ? 0 : C_LEX_STRING_NO_JOIN),
+				      ((parser->lex_joined_string
+					? 0 : C_LEX_STRING_NO_JOIN)
+				       | (parser->lex_icky_math
+					  ? C_LEX_ICKY_MATH : 0)),
                                       &token->source_spelling,
                                       &token->source_spelling_length);
       token->id_kind = C_ID_NONE;

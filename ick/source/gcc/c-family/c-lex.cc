@@ -747,6 +747,20 @@ c_lex_with_flags (tree *value, location_t *loc, unsigned char *cpp_flags,
 
     case CPP_OTHER:
       {
+	/* Preserve ∈, ∋, −, √ and ∞ as written, only inside __builtin_icky.
+	   The ICKY consumer checks each role against the located tree.  */
+	if ((lex_flags & C_LEX_ICKY_MATH)
+	    && tok->val.str.len == 3
+	    && tok->val.str.text[0] == 0xe2
+	    && tok->val.str.text[1] == 0x88
+	    && (tok->val.str.text[2] == 0x88 || tok->val.str.text[2] == 0x8b
+		|| tok->val.str.text[2] == 0x92 || tok->val.str.text[2] == 0x9a
+		|| tok->val.str.text[2] == 0x9e))
+	  {
+	    *value = NULL_TREE;
+	    break;
+	  }
+
 	/* ICK C assignment uses U+2190 LEFTWARDS ARROW.  libcpp already
 	   preserves an otherwise unrecognized UTF-8 character as one
 	   CPP_OTHER token.  Lower it here, after preprocessing, so macro

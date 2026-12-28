@@ -4,6 +4,7 @@
 int main (void)
 {
   int x = 0, y = 23;
+  int ε = 42;
   __builtin_icky(x ← 010);
   if (x != 8) return 1;
   __builtin_icky(x ← 10);
@@ -19,5 +20,6 @@ int main (void)
   x ← 010;
   if (x != 8 || 6 × 3 != 18 || 8 ÷ 2 != 4) return 7;
   if (__builtin_icky(( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( 010 ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) )) != 8) return 8;
+  if (ε != 42) return 9;
   return 0;
 }

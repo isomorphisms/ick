@@ -15,6 +15,16 @@ conversions, target representation and code generation. Written `010` retains
 GCC's integer tree (eight); ICKY's decimal Nat ten checks spelling consistency
 and is never the C value.
 
+The V3 reader recognizes the mathematical constants `ε` and `∞` as distinct
+leaves. It checks the literal, UTF-8 spelling, span and token kind before
+the semantic decision. In `−∞` the minus remains a separate glyph. Inside
+the builtin, even a declared C identifier spelled `ε` has the constant role.
+ICK defines no C type or value for either constant. A valid tree containing
+one therefore gives `ICKY_CONSTANT_UNSUPPORTED` and produces no object.
+Other well-formed unsupported expressions such as `x ∈ A`, `A ∋ x` and `√−1`
+give `ICKY_AST_UNSUPPORTED`. Ordinary C retains its identifier and stray
+character handling outside the builtin.
+
 CPP token spellings are copied before ICK's existing Unicode operator lowering.
 The immutable parser buffer joins those exact spellings with single spaces.
 The consumer checks the entire V3 UTF-8 frame, character/line/column/byte

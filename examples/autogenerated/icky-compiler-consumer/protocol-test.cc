@@ -40,10 +40,71 @@ static bool consume (const std::string &source, const std::vector<lexeme> &token
   node syntax;
   return decoder.decode (protocol, syntax) && admitted_plan (syntax, meaning, problem);
 }
+static void constants (const std::string &directory)
+{
+  std::string problem;
+  node syntax;
+  plan meaning;
+  for (std::string literal : {"ε", "∞"})
+    {
+      std::string path = directory + (literal == "ε" ? "/epsilon.tsv" : "/infinity.tsv");
+      std::string protocol = read (path.c_str ());
+      std::vector<lexeme> tokens = {{lexeme_kind::constant, literal, 0, literal.size ()}};
+      reader decoder (literal, tokens, problem);
+      check (decoder.decode (protocol, syntax) && syntax.children.size () == 1
+             && syntax.children[0].kind == node_kind::constant
+             && syntax.children[0].value == literal
+             && syntax.children[0].span.character_finishing == 1
+             && syntax.children[0].span.byte_finishing == literal.size (),
+             literal == "ε" ? "located-epsilon" : "located-infinity");
+      check (!admitted_plan (syntax, meaning, problem) && problem == "ICKY_CONSTANT_UNSUPPORTED",
+             "constant-has-no-C-value");
+      check (!decoder.decode (replace (protocol, "constant\t", "name\t"), syntax)
+             && problem == "ICKY_CONSTANT_SPELLING", "constant-as-name");
+      check (!decoder.decode (replace (protocol, "constant\t", "glyph\t"), syntax)
+             && problem == "ICKY_CONSTANT_SPELLING", "constant-as-glyph");
+      check (!decoder.decode (replace (protocol, "\t" + literal + "\t",
+                                       literal == "ε" ? "\t∞\t" : "\tε\t"), syntax)
+             && problem == "ICKY_SOURCE_SPELLING", "changed-constant-value");
+      check (!decoder.decode (replace (protocol, literal + "\t" + hex (literal),
+                                       literal + "\t78"), syntax)
+             && problem == "ICKY_SOURCE_SPELLING", "changed-constant-bytes");
+      check (!decoder.decode (replace (protocol, "constant\t0.0\t0", "constant\t0.0\t1"), syntax)
+             && problem == "ICKY_SOURCE_SPAN", "changed-constant-span");
+      tokens[0].kind = lexeme_kind::name;
+      check (!decoder.decode (protocol, syntax) && problem == "ICKY_SOURCE_MAP",
+             "constant-bound-to-C-identifier");
+    }
+  std::string source = "− ∞";
+  std::vector<lexeme> tokens = {
+    {lexeme_kind::glyph, "−", 0, 3}, {lexeme_kind::constant, "∞", 4, 7}
+  };
+  reader decoder (source, tokens, problem);
+  check (decoder.decode (read ((directory + "/minus-infinity.tsv").c_str ()), syntax)
+         && syntax.children.size () == 2 && syntax.children[0].kind == node_kind::glyph
+         && syntax.children[0].value == "−" && syntax.children[1].kind == node_kind::constant
+         && syntax.children[1].value == "∞", "minus-and-infinity-remain-separate");
+  check (!admitted_plan (syntax, meaning, problem) && problem == "ICKY_CONSTANT_UNSUPPORTED",
+         "no-signed-infinity-lowering");
+  source = "x ← ( ε )";
+  tokens = {{lexeme_kind::name, "x", 0, 1}, {lexeme_kind::glyph, "←", 2, 5},
+            {lexeme_kind::opening, "(", 6, 7}, {lexeme_kind::constant, "ε", 8, 10},
+            {lexeme_kind::closing, ")", 11, 12}};
+  std::string grouped = read ((directory + "/grouped.tsv").c_str ());
+  check (decoder.decode (grouped, syntax) && !admitted_plan (syntax, meaning, problem)
+         && problem == "ICKY_CONSTANT_UNSUPPORTED" && !meaning.assignment,
+         "grouped-constant-cannot-assign");
+  check (!decoder.decode (replace (grouped, "name\t0.0", "constant\t0.0"), syntax)
+         && problem == "ICKY_CONSTANT_SPELLING", "unknown-constant");
+  check (!decoder.decode (grouped + "warning\tignored\n", syntax)
+         && problem == "ICKY_PROTOCOL_TRAILING", "validate-rest-of-stream-before-refusing");
+}
 int main (int argc, char **argv)
 {
-  if (argc != 3) return 2;
-  std::string source = read (argv[1]), protocol = read (argv[2]), problem;
+  if (argc != 2) return 2;
+  std::string directory = argv[1], problem;
+  std::string source = read ((directory + "/assignment.icky").c_str ());
+  std::string protocol = read ((directory + "/protocol.tsv").c_str ());
   check (source == "x ← ( 010 )", "canonical-fixture");
   std::vector<lexeme> tokens = {
     {lexeme_kind::name, "x", 0, 1},
@@ -93,5 +154,6 @@ int main (int argc, char **argv)
   check (!consume (equal_source, changed, protocol, problem, meaning), "ASCII-rewrite-not-source-identity");
   check (!consume (std::string ("\xc0\xaf"), tokens, protocol, problem, meaning)
          && problem == "ICKY_SOURCE_UTF8", "non-scalar-UTF8");
+  constants (directory);
   printf ("assertions\t%u\n", assertions);
 }

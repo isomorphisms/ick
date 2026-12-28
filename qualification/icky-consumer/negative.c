@@ -22,4 +22,24 @@ int f(void) { return __builtin_icky(010); }
 #elif CASE == 10
 # 1 "qualification/icky-consumer/alias.c" 1
 int f(void) { return __builtin_icky(010); }
+#elif CASE == 11
+int f(void) { int ε = 42; return __builtin_icky(ε); }
+#elif CASE == 12
+int f(void) { return __builtin_icky(∞); }
+#elif CASE == 13
+int f(void) { return __builtin_icky(−∞); }
+#elif CASE == 14
+int f(void) { int x; return __builtin_icky(x ← (ε)); }
+#elif CASE == 15
+int f(void) { return __builtin_icky(ε ∈ (−∞)); }
+#elif CASE == 16
+int f(void) { int ε = 42; return __builtin_icky(ε ← 010); }
+#elif CASE == 17
+int f(void) { return __builtin_icky(x ∈ A); }
+#elif CASE == 18
+int f(void) { return __builtin_icky(A ∋ x); }
+#elif CASE == 19
+int f(void) { return __builtin_icky(√−1); }
+#elif CASE == 20
+int f(void) { return __builtin_icky(010) ∞; }
 #endif

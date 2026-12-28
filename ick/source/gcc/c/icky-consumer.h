@@ -309,6 +309,8 @@ c_parser_icky_expression (c_parser *parser)
   if ((!ick_icky_parser || !ick_icky_parser[0])
       && (!ick_icky_parser_package || !ick_icky_parser_package[0]))
     problem = "ICKY_PARSER_REQUIRED";
+  bool saved_icky_math = parser->lex_icky_math;
+  parser->lex_icky_math = true;
   while (c_parser_next_token_is_not (parser, CPP_EOF))
     {
       c_token token = *c_parser_peek_token (parser);
@@ -328,22 +330,28 @@ c_parser_icky_expression (c_parser *parser)
       icky_compiler::token_mapping mapping;
       if (!icky_compiler::capture (token, sources, mapping, problem)) continue;
       icky_consumer::lexeme binding;
-      if (token.type == CPP_NAME && token.id_kind == C_ID_ID)
+      binding.written.assign (token.source_spelling, token.source_spelling_length);
+      /* CPP may classify ε as a C identifier, even a declared one.  */
+      if ((token.type == CPP_NAME || token.type == CPP_OTHER)
+          && icky_consumer::constant_spelling (binding.written))
+        binding.kind = icky_consumer::lexeme_kind::constant;
+      else if (token.type == CPP_NAME && token.id_kind == C_ID_ID)
         binding.kind = icky_consumer::lexeme_kind::name;
       else if (token.type == CPP_NUMBER && token.value
                && TREE_CODE (token.value) == INTEGER_CST)
         binding.kind = icky_consumer::lexeme_kind::natural;
-      else if (token.type == CPP_EQ) binding.kind = icky_consumer::lexeme_kind::glyph;
+      else if (token.type == CPP_EQ || token.type == CPP_OTHER)
+        binding.kind = icky_consumer::lexeme_kind::glyph;
       else if (token.type == CPP_OPEN_PAREN) binding.kind = icky_consumer::lexeme_kind::opening;
       else if (token.type == CPP_CLOSE_PAREN) binding.kind = icky_consumer::lexeme_kind::closing;
       else { problem = "ICKY_TOKEN_UNSUPPORTED"; continue; }
-      binding.written.assign (token.source_spelling, token.source_spelling_length);
       if (!tokens.empty ()) source += ' ';
       binding.beginning = source.size (); source += binding.written;
       binding.finishing = source.size ();
       if (source.size () > 65536) { problem = "ICKY_INPUT_BOUNDARY"; continue; }
       tokens.push_back (token); mappings.push_back (mapping); bindings.push_back (binding);
     }
+  parser->lex_icky_math = saved_icky_math;
   if (!closed && problem.empty ()) problem = "ICKY_UNTERMINATED_INPUT";
   std::string protocol;
   std::vector<std::string> arguments;

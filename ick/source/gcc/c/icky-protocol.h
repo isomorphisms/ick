@@ -9,8 +9,13 @@
 
 namespace icky_consumer {
 
-enum class lexeme_kind { name, natural, glyph, opening, closing };
-enum class node_kind { expression, group, name, natural, glyph };
+enum class lexeme_kind { name, natural, constant, glyph, opening, closing };
+enum class node_kind { expression, group, name, natural, constant, glyph };
+
+inline bool constant_spelling (const std::string &written)
+{
+  return written == "\xce\xb5" || written == "\xe2\x88\x9e"; /* ε, ∞ */
+}
 
 struct lexeme
 {
@@ -232,6 +237,7 @@ class reader
     if (row.size () != 12) return refusal (problem, "ICKY_PROTOCOL_FIELDS");
     if (row[0] == "name") result.kind = node_kind::name;
     else if (row[0] == "natural") result.kind = node_kind::natural;
+    else if (row[0] == "constant") result.kind = node_kind::constant;
     else if (row[0] == "glyph") result.kind = node_kind::glyph;
     else return refusal (problem, "ICKY_PROTOCOL_RECORD");
     std::string written;
@@ -239,6 +245,8 @@ class reader
         || written != source.substr (result.span.byte_beginning,
                                      result.span.byte_finishing - result.span.byte_beginning))
       return refusal (problem, "ICKY_SOURCE_SPELLING");
+    if ((result.kind == node_kind::constant) != constant_spelling (written))
+      return refusal (problem, "ICKY_CONSTANT_SPELLING");
     result.value = row[10];
     return true;
   }
@@ -275,6 +283,7 @@ class reader
           return refusal (problem, "ICKY_SOURCE_MAP");
         bool matching_kind = (value.kind == node_kind::name && token.kind == lexeme_kind::name)
           || (value.kind == node_kind::natural && token.kind == lexeme_kind::natural)
+          || (value.kind == node_kind::constant && token.kind == lexeme_kind::constant)
           || (value.kind == node_kind::glyph && token.kind == lexeme_kind::glyph);
         if (!matching_kind) return refusal (problem, "ICKY_SOURCE_MAP");
         if (value.kind == node_kind::natural)
@@ -379,9 +388,21 @@ inline const node *noun (const node &value)
   return NULL;
 }
 
+/* A located constant has no specified C type or value.  Keep it out of
+   lookup and assignment, even inside a group or under a prefix glyph.  */
+inline bool contains_constant (const node &value)
+{
+  if (value.kind == node_kind::constant) return true;
+  for (const node &child : value.children)
+    if (contains_constant (child)) return true;
+  return false;
+}
+
 inline bool admitted_plan (const node &root, plan &result, std::string &problem)
 {
   result = plan ();
+  if (contains_constant (root))
+    return refusal (problem, "ICKY_CONSTANT_UNSUPPORTED");
   const node *value = NULL;
   if (root.children.size () == 1)
     value = noun (root.children[0]);

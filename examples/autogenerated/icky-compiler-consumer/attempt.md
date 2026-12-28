@@ -75,3 +75,14 @@ clang-18. No fabricated issuer, role replacement or weaker admission is supplied
 Language work: the current versioned Idriç protocol supplies the needed syntax,
 positions and raw spelling. A direct typed Idriç/GCC AST foreign interface is
 not implemented; this task exercises the maintained versioned process boundary.
+
+## Restored mathematical syntax
+
+ICKY `4165c6af32cd6f0e220eb59434129ab7cf790508` emits a V3 `constant`
+leaf for ε and ∞. Bind those two exact spellings to a distinct token kind
+inside the builtin. Preserve − as a separate glyph. Each constant must
+match the physical spelling, UTF-8 slice, literal, path and CPP binding.
+Decode the entire tree before deciding whether GCC can compile it. No
+C type or value is specified for either constant, even when a C declaration
+uses the name ε. Keep these leaves out of GCC lookup and code generation.
+Exercise the real parser, mutated rows and compiler diagnostics separately.
