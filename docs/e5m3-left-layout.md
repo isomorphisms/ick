@@ -148,6 +148,53 @@ The generated x86 widening loop for the alternate layout uses a stack store
 and reload; the right-layout loop uses a shift and mask without that spill.
 Eliminating a shift in source therefore does not ensure cheaper execution.
 
+## Conversions and dot products with independent checks
+
+The earlier mode 5 starts with a valid E5M3 code and widens it, so clearing
+the low seven bits passes every workload checksum. Its timing only measures
+the aligned round trip. The two additional modes preserve all earlier modes
+and alternate the layouts over seven samples.
+
+- Mode 6 starts with ordinary binary16 inputs. For all 248 positive lower
+  codes and both signs it uses the half payload immediately below, at and
+  immediately above each midpoint. All 1,488 cases repeat 256 times. After
+  timing, a direct parity rule checks each stored code, including the overflow
+  tie. A deliberate truncation in place of narrowing failed on a single code.
+- Mode 7 uses pairs of observed signed E5M3 operands. Each 32-term dot
+  multiplies widened binary16 values, sums in binary32, rounds the completed
+  sum to binary16 and narrows it to an E5M3 output. The operand range gives
+  exact products in binary16. An independent calculation reads both arrays,
+  converts their codes to integer sixteenths, sums integer products and
+  uses the established reference converter after half rounding. Dropping
+  term 32 from the timed loop failed the per-output check.
+
+The [rerun table](../dmd/qualification/e5m3-left/results/host-boundary-rerun.tsv)
+contains all 310 measurements. All 155 paired checksums matched. One local
+Linux x86-64 container on a Xeon Platinum 8573C gave these medians.
+
+| Workload | Right | Left |
+| --- | ---: | ---: |
+| 380,928 off-grid half conversions | 2.483 ms | 1.611 ms |
+| 16,384 full dots of 32 terms | 9.937 ms | 7.790 ms |
+
+Timings in this shared environment vary substantially. The two controls
+establish observable work and rounding behavior. They provide no basis
+for changing the target layout.
+
+The IDK DMD 2.113.0 host bundle identifies compiler source
+`45a65d8b8c8928843b1bdaa1e737ce8b5ae814e0`. Its file manifest verified.
+I compiled the unchanged exhaustive test with BetterC and the timed source
+with BetterC, imported icky modules, optimization and inlining. The latter
+used `-I=dmd/library -betterC -i=icky -O -inline`. The direct target
+selector rejected armv7a and thumbv7a as unknown architectures. The earlier
+unrecognized `-mtriple` option alone would not establish this.
+
+| SHA-256 identity | Digest |
+| --- | --- |
+| IDK compiler executable | `6f7c533e5cd1a3552a7bdc82d9eaaf35e64c546553725366a845291cd8a2c0a5` |
+| Benchmark source | `09af2e39f5a4e50151fd0255ac58cede32bfecb6066bb8b2c997386ccd1b83e1` |
+| Benchmark executable | `d08003ba035a76ed7e3efa0d9a100ebaf2995d9c30c8e0f87803311127d8c95a` |
+
 ## Remaining acceptance
 
 | Deliverable | State |
