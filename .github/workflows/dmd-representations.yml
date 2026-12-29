@@ -6,6 +6,7 @@ on:
       - 'dmd/compiler/**'
       - 'dmd/library/**'
       - 'dmd/qualification/representations/**'
+      - 'dmd/qualification/e5m3-left/**'
       - 'dmd/qualification/packed-memory/**'
       - 'ick/include/ick/**'
       - '.github/workflows/dmd-representations.yml'
@@ -28,6 +29,8 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+          # Local merge-tree needs the base and head history. Keep HEAD exact.
+          fetch-depth: 0
 
       - name: Install host compilers
         run: |
@@ -82,6 +85,29 @@ jobs:
               .representation-build/oracle.o -of=".representation-build/dmd-$mode"
             ".representation-build/dmd-$mode"
           done
+
+      - name: Check signed E5M3 layouts and require the odd-tie mutant to fail
+        if: github.event_name == 'pull_request' && github.base_ref == 'idk'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: make -f dmd/qualification/e5m3-left/Makefile check
+
+      - name: Preserve signed E5M3 host checks
+        if: github.event_name == 'pull_request' && github.base_ref == 'idk'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: e5m3-left-${{ github.event.pull_request.head.sha }}-${{ github.run_attempt }}
+          path: |
+            .representation-build/e5m3-left/*.tsv
+            .representation-build/e5m3-left/*.tree
+            .representation-build/e5m3-left/**/*.sha256
+            .representation-build/e5m3-left/**/*.command
+            .representation-build/e5m3-left/**/*.status
+            .representation-build/e5m3-left/**/*.log
+          retention-days: 90
+          include-hidden-files: true
+          if-no-files-found: error
 
       - name: Reject invalid packed-memory source shapes
         shell: bash
