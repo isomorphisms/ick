@@ -39,8 +39,18 @@ artifact named for the exact tested source head.
 
 ## Earth 4B: Linux x86_64 candidate bundle
 
-The existing dmd-runtime.yml qualification remains the compiler/runtime producer.
-It checks out source **exactly at** 45a65d8b8c8928843b1bdaa1e737ce8b5ae814e0.
+The normal-d job builds the compiler and runs both fixtures from the event
+head. A separate matrix entry repeats those checks against the fixed package
+source. Each job records its source lane, actual compiler revision and fixture
+digests in a separate artifact. A failing event fixture leaves the pinned job
+free to run, and only the pinned job can package a candidate.
+
+The fresh host compiles an additional Unicode and BigInt program specified by
+the workflow, checks its exact output, and verifies that removing the packaged
+compiler stops compilation. It also reads the expected receipts and outputs
+after running the bundled consumer, so a no-op script fails the job.
+
+The package entry checks out source **exactly at** 45a65d8b8c8928843b1bdaa1e737ce8b5ae814e0.
 The candidate packager is obtained independently from the workflow's head commit,
 not built or installed in place of the pinned IDK source. Changes to this
 packaging code therefore do not silently change the language implementation.
