@@ -854,6 +854,33 @@ extract_component (gimple_stmt_iterator *gsi, tree t, bool imagpart_p,
   location_t loc = gimple_location (gsi_stmt (*gsi));
   enum built_in_function trig = imagpart_p ? BUILT_IN_SIN : BUILT_IN_COS;
   tree direction = build_polar_unary_call (&stmts, loc, inner_type, trig, angle);
+
+  /* A stored quarter turn is rounded.  Its cosine is generally nonzero,
+     as is the sine of a stored half turn.  Restore the exact zero only
+     at these principal encodings, preserving the side of the branch cut.
+     Keep the ordinary result for infinite radii to avoid inf * 0.  */
+  tree axis = ick_complex_axis_angle (inner_type, imagpart_p);
+  tree magnitude = gimple_build (&stmts, loc, ABS_EXPR, inner_type, angle);
+  tree on_axis = gimple_build (&stmts, loc, EQ_EXPR, boolean_type_node,
+			       magnitude, axis);
+  if (HONOR_INFINITIES (inner_type))
+    {
+      tree abs_radius = gimple_build (&stmts, loc, ABS_EXPR, inner_type, radius);
+      tree not_inf = gimple_build (&stmts, loc, NE_EXPR, boolean_type_node,
+				   abs_radius, build_real (inner_type, dconstinf));
+      on_axis = gimple_build (&stmts, loc, BIT_AND_EXPR, boolean_type_node,
+			      on_axis, not_inf);
+    }
+  tree zero = build_zero_cst (inner_type);
+  if (imagpart_p && HONOR_SIGNED_ZEROS (inner_type))
+    {
+      tree negative = gimple_build (&stmts, loc, EQ_EXPR, boolean_type_node,
+				    angle, fold_build1 (NEGATE_EXPR, inner_type, axis));
+      zero = gimple_build (&stmts, loc, COND_EXPR, inner_type, negative,
+			   build_real (inner_type, dconstm0), zero);
+    }
+  direction = gimple_build (&stmts, loc, COND_EXPR, inner_type,
+			    on_axis, zero, direction);
   tree result = gimple_build (&stmts, loc, MULT_EXPR, inner_type,
 			      radius, direction);
   gsi_insert_seq_before (gsi, stmts, GSI_SAME_STMT);

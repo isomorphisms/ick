@@ -5045,6 +5045,7 @@ extern tree build_real_from_wide (tree, const wide_int_ref &, signop);
 extern tree build_complex (tree, tree, tree);
 extern tree build_ick_physical_complex_cst (tree, tree, tree);
 extern void ick_complex_cst_storage_parts (const_tree, tree *, tree *);
+extern tree ick_complex_axis_angle (tree, bool);
 extern void ick_complex_cst_semantic_parts (const_tree, tree *, tree *);
 extern tree build_complex_inf (tree, bool);
 extern tree build_each_one_cst (tree);

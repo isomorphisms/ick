@@ -30,7 +30,11 @@ object_bytes_to_semantic_constant (void)
   double slots[2] = { 5.0, 0x1.dac670561bb4fp-1 };
   double _Complex value;
   __builtin_memcpy (&value, slots, sizeof value);
-  return (close_enough (__real__ value, 3.0)
+  double axis_slots[2] = { 2.0, -0x1.921fb54442d18p+0 };
+  double _Complex axis;
+  __builtin_memcpy (&axis, axis_slots, sizeof axis);
+  return (__real__ axis == 0.0 && __imag__ axis == -2.0
+	  && close_enough (__real__ value, 3.0)
 	  && close_enough (__imag__ value, 4.0));
 }
 
