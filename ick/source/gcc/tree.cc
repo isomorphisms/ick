@@ -2777,14 +2777,23 @@ ick_complex_cst_semantic_parts (const_tree value, tree *real, tree *imag)
 	 A nonfinite radius keeps its ordinary trigonometric behavior.  */
       if (mpfr_number_p (r))
 	{
-	  REAL_VALUE_TYPE magnitude = TREE_REAL_CST (angle);
+	  /* A freshly built physical constant can still have excess
+	     precision.  Compare the actual stored angle.  */
+	  REAL_VALUE_TYPE magnitude
+	    = real_value_truncate (TYPE_MODE (inner_type), TREE_REAL_CST (angle));
 	  magnitude.sign = 0;
 	  tree half_pi = ick_complex_axis_angle (inner_type, false);
 	  tree pi = ick_complex_axis_angle (inner_type, true);
 	  if (real_equal (&magnitude, &TREE_REAL_CST (half_pi)))
-	    mpfr_set_zero (cosine, 1);
+	    {
+	      mpfr_set_zero (cosine, 1);
+	      mpfr_set_si (sine, mpfr_signbit (theta) ? -1 : 1, MPFR_RNDN);
+	    }
 	  else if (real_equal (&magnitude, &TREE_REAL_CST (pi)))
-	    mpfr_set_zero (sine, mpfr_signbit (theta) ? -1 : 1);
+	    {
+	      mpfr_set_si (cosine, -1, MPFR_RNDN);
+	      mpfr_set_zero (sine, mpfr_signbit (theta) ? -1 : 1);
+	    }
 	}
       mpfr_mul (x, r, cosine, MPFR_RNDN);
       mpfr_mul (y, r, sine, MPFR_RNDN);
