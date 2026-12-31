@@ -1,6 +1,11 @@
 #include "certified_internal.h"
 #include <stdlib.h>
 #include <string.h>
+#ifdef OBSERVE_SOURCE_LINES
+#include <stdio.h>
+#include <inttypes.h>
+extern int observe_source_lines;
+#endif
 
 #define TRY(operation) do { status=(operation); if (status!=EXACT_OK) goto done; } while (0)
 struct resampling_plan {
@@ -188,7 +193,7 @@ static exact_status commit(resampling_plan *plan,exact_gaussian *out,const exact
   }
   for (size_t index=0;index<length;++index) for (unsigned component=0;component<2;++component)
     (void)exact_copy(channel(&out[index],component),const_channel(&in[index],component));
-  ++plan->work.line_calls; return EXACT_OK;
+  return EXACT_OK;
 }
 exact_status resampling_A(resampling_plan *plan,const exact_gaussian *in,size_t input_length,exact_gaussian *out,size_t output_length) {
   if (!plan || input_length!=plan->parameters.source_length || output_length!=plan->parameters.target_length) return EXACT_INVALID;
@@ -206,6 +211,7 @@ exact_status resampling_A(resampling_plan *plan,const exact_gaussian *in,size_t 
   for (size_t row=0;row<output_length;++row) { TRY(exact_set(&result[row].real,0,0)); TRY(exact_set(&result[row].imaginary,0,0)); }
 #endif
   TRY(commit(plan,out,result,output_length));
+  ++plan->work.line_calls;
 done:
   vector_clear(result,output_length); exact_clear(&temporary); return status;
 }
@@ -261,6 +267,7 @@ exact_status resampling_B0(resampling_plan *plan,const exact_gaussian *in,size_t
   for (size_t row=0;row<output_length;++row) { TRY(exact_set(&result[row].real,0,0)); TRY(exact_set(&result[row].imaginary,0,0)); }
 #endif
   TRY(commit(plan,out,result,output_length));
+  ++plan->work.line_calls;
 done:
   vector_clear(term,output_length); vector_clear(next,output_length); vector_clear(result,output_length); exact_clear(&temporary); return status;
 }
@@ -309,7 +316,14 @@ exact_status resampling_tensor(resampling_plan *first,resampling_plan *second,in
         size_t address=box_address(prefix,axis ? line : position,axis ? position : line,tail,capacity0,capacity1,suffix);
         TRY(exact_copy(&input[position].real,&work[address].real)); TRY(exact_copy(&input[position].imaginary,&work[address].imaginary));
       }
+#ifdef OBSERVE_SOURCE_LINES
+      uint64_t previous_products=plan->work.ram_products;
+#endif
       TRY(opposite ? resampling_B0(plan,input,old_length,output,new_length) : resampling_A(plan,input,old_length,output,new_length));
+#ifdef OBSERVE_SOURCE_LINES
+      if (observe_source_lines) printf("line\t%u\t%u\t%u\t%u\t%u\t%" PRIu64 "\n",opposite,axis,line,old_length,new_length,
+             plan->work.ram_products-previous_products);
+#endif
       for (unsigned position=0;position<capacity;++position) {
         size_t address=box_address(prefix,axis ? line : position,axis ? position : line,tail,capacity0,capacity1,suffix);
         if (position<new_length) {
