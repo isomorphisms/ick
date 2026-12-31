@@ -6,6 +6,7 @@ on:
       - ci/idk-full-runtime-syntax
       - moon/f02b-idk-runtime-receipts
       - idk
+      - earth/4b-idk-x86_64-bundle-45a65d8
     paths:
       - 'dmd/**'
       - '.github/workflows/dmd-runtime.yml'
@@ -26,6 +27,17 @@ concurrency:
 
 jobs:
   normal-d:
+    name: ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check: normal-d
+            source: ${{ github.event.pull_request.head.sha || github.sha }}
+            lane: event
+          - check: pinned IDK package
+            source: 45a65d8b8c8928843b1bdaa1e737ce8b5ae814e0
+            lane: pinned
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -33,19 +45,35 @@ jobs:
         id: compiler_source
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ matrix.source }}
           fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check out candidate packaging controls separately from pinned IDK
+        id: candidate_controls
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: .candidate-ci
           persist-credentials: false
 
       # These run blocks use the existing GitHub Actions Bash interface.
       - name: Verify IDK and locked runtime provenance before external checkouts
         id: provenance
         env:
-          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          EXPECTED_HEAD: ${{ matrix.source }}
+          WORKFLOW_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          LANE: ${{ matrix.lane }}
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git -C .candidate-ci rev-parse HEAD)" = "$WORKFLOW_HEAD"
+          case "$LANE" in
+            event) test "$EXPECTED_HEAD" = "$WORKFLOW_HEAD" ;;
+            pinned) test "$EXPECTED_HEAD" = 45a65d8b8c8928843b1bdaa1e737ce8b5ae814e0 ;;
+            *) exit 1 ;;
+          esac
           idk_base=297112cc526cddbba098716d1617681852b8c4c9
           git merge-base --is-ancestor "$idk_base" HEAD
           git diff --exit-code "$idk_base" HEAD -- dmd/compiler
@@ -285,10 +313,21 @@ jobs:
           test ! -f .runtime-evidence/conservative-idk.o
           grep -F 'Error: character 0x2192 is not a valid token' .runtime-evidence/conservative-idk.log
 
+      - name: Assemble exact pinned owned-IDK candidate
+        if: matrix.lane == 'pinned'
+        id: candidate_package
+        env:
+          PACKAGE_WORKFLOW_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash .candidate-ci/dmd/qualification/idk-runtime/package-candidate.sh
+
       - name: Record separate IDK runtime receipts
         if: ${{ always() }}
         id: receipt
         env:
+          SOURCE_LANE: ${{ matrix.lane }}
           SOURCE_CHECKOUT: ${{ steps.compiler_source.outcome }}
           PROVENANCE: ${{ steps.provenance.outcome }}
           OWNED_COMPILER: ${{ steps.compiler_build.outcome }}
@@ -307,6 +346,7 @@ jobs:
           CONSERVATIVE_BUILD: ${{ steps.conservative_build.outcome }}
           CONSERVATIVE_ORDINARY: ${{ steps.conservative_ordinary.outcome }}
           CONSERVATIVE_REJECTION: ${{ steps.conservative_rejection.outcome }}
+          BUNDLE_PACKAGE: ${{ steps.candidate_package.outcome }}
         shell: bash
         run: |
           set -euo pipefail
@@ -335,6 +375,7 @@ jobs:
           common_fields() {
             printf 'receipt_schema_version\t1\n'
             printf 'compiler_line\tidk\n'
+            printf 'source_lane\t%s\n' "$SOURCE_LANE"
             printf 'compiler_source_head\t%s\n' "$compiler_head"
             printf 'reconciled_f01_head\tNOT_APPLICABLE\n'
             printf 'source_lock_sha256\t%s\n' "$(file_sha256 dmd/SOURCE.lock)"
@@ -353,6 +394,7 @@ jobs:
             report runtime_checkout_verification_status "$RUNTIME_CHECKOUT_VERIFY"
             report druntime_build_status "$DRUNTIME_BUILD"
             report phobos_build_status "$PHOBOS_BUILD"
+            report candidate_bundle_package_status "$BUNDLE_PACKAGE"
             report ordinary_d_compile_status "$ORDINARY_D_COMPILE"
             report ordinary_d_execution_status "$ORDINARY_D_EXECUTION"
             printf 'idk_source_head\t%s\n' "$compiler_head"
@@ -399,7 +441,106 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: idk-full-runtime-${{ github.event.pull_request.head.sha || github.sha }}
+          name: ${{ matrix.lane == 'pinned' && 'idk-package-runtime' || 'idk-full-runtime' }}-${{ github.event.pull_request.head.sha || github.sha }}
           path: .runtime-evidence/
           include-hidden-files: true
           if-no-files-found: error
+
+      - name: Upload exactly one CI candidate bundle
+        if: ${{ steps.candidate_package.outcome == 'success' }}
+        id: upload_candidate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: idk-linux-x86_64-candidate-${{ github.event.pull_request.head.sha || github.sha }}
+          path: .idk-candidate-output/
+          compression-level: 0
+          include-hidden-files: true
+          if-no-files-found: error
+
+  fresh-host:
+    name: Fresh Linux x86_64 candidate consumer (no source checkout)
+    needs: normal-d
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Download producer candidate into the fresh job
+        uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16
+        with:
+          name: idk-linux-x86_64-candidate-${{ github.event.pull_request.head.sha || github.sha }}
+          path: candidate
+
+      - name: Verify the archive and compile, run and reject corruptions
+        id: candidate_consume
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -s)" = Linux
+          test "$(uname -m)" = x86_64
+          archive="$GITHUB_WORKSPACE/candidate/idk-linux-x86_64-45a65d8b8c8928843b1bdaa1e737ce8b5ae814e0.tar.gz"
+          test -s "$archive"
+          (
+            cd candidate
+            sha256sum -c candidate-archive.sha256
+          )
+          mkdir -p .consumer-sandbox .consumer-evidence
+          tar --no-same-owner -xzf "$archive" -C .consumer-sandbox
+          bundle="$GITHUB_WORKSPACE/.consumer-sandbox/idk-linux-x86_64"
+          test -f "$bundle/share/consume-candidate.sh"
+          evidence="$GITHUB_WORKSPACE/.consumer-evidence"
+          # Execute a workload chosen outside the bundle. A successful no-op
+          # in the bundled script must never stand in for this observation.
+          cd "$evidence"
+          cat > external.d <<'D'
+          module external;
+          import std.bigint : BigInt;
+          import std.stdio : writeln;
+          int main()
+          {
+              int n;
+              6 → n;
+              if (!(n × 7 ≟ 42)) return 3;
+              auto value = BigInt("1000000000000000000000000000000");
+              value += n;
+              writeln(value);
+              return 0;
+          }
+          D
+          sha256sum external.d "$bundle/bin/idk" "$bundle/libexec/idk-dmd" \
+            "$bundle/lib/libphobos2.a" "$bundle/lib/libdruntime.a" > external-inputs.sha256
+          env -i PATH=/usr/bin:/bin "$bundle/bin/idk" "$PWD/external.d" -of="$PWD/external"
+          ./external > external.stdout
+          printf '1000000000000000000000000000006\n' | cmp - external.stdout
+          mv "$bundle/libexec/idk-dmd" "$PWD/withheld-idk-dmd"
+          if env -i PATH=/usr/bin:/bin "$bundle/bin/idk" "$PWD/external.d" -of="$PWD/unexpected" \
+              > missing-compiler.stdout 2> missing-compiler.stderr; then
+            echo 'A compiler outside the relocated package answered the request' >&2
+            exit 1
+          fi
+          test ! -e unexpected
+          grep -F "$bundle/libexec/idk-dmd" missing-compiler.stderr
+          mv "$PWD/withheld-idk-dmd" "$bundle/libexec/idk-dmd"
+          sha256sum -c external-inputs.sha256
+          bash "$bundle/share/consume-candidate.sh" "$bundle" "$evidence" "$archive"
+          # A no-op consumer cannot pass by merely returning zero.
+          test "$(cat mutant.exit)" = 3
+          printf '123456789012345678901234567891\n' | cmp - ordinary.stdout
+          printf '1000000000000000000000000000000\n' | cmp - divergent.stdout
+          for key in initial_integrity_and_abi ordinary_compile_execute \
+                     divergent_compile_execute unicode_mutant_compile_execute \
+                     reject-missing-libdruntime.a reject-missing-libphobos2.a \
+                     reject-mismatched-IDK-source reject-mismatched-runtime \
+                     reject-wrong-ABI-libdruntime.a reject-wrong-ABI-libphobos2.a \
+                     reject-tampered-import restored_integrity overall_status; do
+            grep -Fx "$(printf '%s\tPASS' "$key")" fresh-consumer.tsv
+          done
+          grep -Fx "$(printf 'overall_exit\t0')" fresh-consumer.tsv
+          sha256sum -c external-inputs.sha256
+
+      - name: Preserve independent fresh-consumer evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: idk-fresh-consumer-${{ github.event.pull_request.head.sha || github.sha }}
+          path: .consumer-evidence/
+          include-hidden-files: true
+          if-no-files-found: warn
