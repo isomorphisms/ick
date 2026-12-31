@@ -303,10 +303,10 @@ $(CHIRP_OUTPUT):
 	mkdir -p $@/source
 
 $(CHIRP_OUTPUT)/candidate: $(CHIRP_SOURCES) $(CHIRP_HEADERS) | $(CHIRP_OUTPUT)
-	$(ICK_CC) $(FLAGS) $(CHIRP_SOURCES) -o $@
+	$(ICK_CC) $(FLAGS) $(CHIRP_SOURCES) -Wl,--wrap=frame_phase_network -o $@
 
 $(CHIRP_OUTPUT)/wrong-twist: $(CHIRP_SOURCES) $(CHIRP_HEADERS) | $(CHIRP_OUTPUT)
-	$(ICK_CC) $(FLAGS) -DMUTANT_CHIRP_TWIST_SIGN $(CHIRP_SOURCES) -o $@
+	$(ICK_CC) $(FLAGS) -DMUTANT_CHIRP_TWIST_SIGN $(CHIRP_SOURCES) -Wl,--wrap=frame_phase_network -o $@
 
 $(CHIRP_OUTPUT)/gate: $(CHIRP_GATE) $(RESAMPLING_GENERATED)/Reference.idr $(RESAMPLING_GENERATED)/ScalarGate.idr Makefile | $(CHIRP_OUTPUT)
 	cp $(filter %.idr,$^) $(CHIRP_OUTPUT)/source/
@@ -318,7 +318,14 @@ check-chirp: identities $(CHIRP_OUTPUT)/candidate $(CHIRP_OUTPUT)/gate
 	sha256sum $(CHIRP_SOURCES) $(CHIRP_HEADERS) $(CHIRP_OUTPUT)/source/*.idr $(ICK_CC) $(ORACLE_IDRIC) $(CHIRP_OUTPUT)/candidate $(CHIRP_OUTPUT)/candidate.tsv > $(CHIRP_OUTPUT)/identities.sha256
 	readelf -h $(CHIRP_OUTPUT)/candidate > $(CHIRP_OUTPUT)/candidate.elf-header
 
-mutants-chirp: check-chirp $(CHIRP_OUTPUT)/wrong-twist
+# Keep every coefficient unchanged while independently corrupting each count.
+.PHONY: chirp-work-controls
+chirp-work-controls: check-chirp
+	awk 'BEGIN {OFS="\t"} $$1=="trace" && $$2==0 {$$4=1} {print}' $(CHIRP_OUTPUT)/candidate.tsv > $(CHIRP_OUTPUT)/wrong-count.tsv
+	awk 'BEGIN {OFS="\t"} NR==1 {$$2--} {print}' $(CHIRP_OUTPUT)/candidate.tsv > $(CHIRP_OUTPUT)/missing-completion.tsv
+	for name in wrong-count missing-completion; do status=0; $(CHIRP_OUTPUT)/gate $(CHIRP_OUTPUT)/$$name.tsv || status=$$?; test $$status -eq 9 || exit 1; done
+
+mutants-chirp: chirp-work-controls $(CHIRP_OUTPUT)/wrong-twist
 	$(CHIRP_OUTPUT)/wrong-twist > $(CHIRP_OUTPUT)/wrong-twist.tsv
 	status=0; $(CHIRP_OUTPUT)/gate $(CHIRP_OUTPUT)/wrong-twist.tsv > $(CHIRP_OUTPUT)/wrong-twist.gate.stdout || status=$$?; echo $$status > $(CHIRP_OUTPUT)/wrong-twist.gate.status; test $$status -eq 9
 

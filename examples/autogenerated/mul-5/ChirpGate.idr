@@ -72,11 +72,19 @@ valueValid roots example index ["value",test,address,realText,imaginaryText] = f
         realError*realError+imaginaryError*imaginaryError<(1024*unit)*(1024*unit))
 valueValid _ _ _ _ = False
 
+-- Two forward operands and the inverse product each transform four
+-- ring records. Each binary layer sweeps all sixteen frame frequencies.
+expectedMotifs : Integer
+expectedMotifs = 3 * layers 4 * 16
+  where
+    layers : Integer -> Integer
+    layers n = if n <= 1 then 0 else 1 + layers (n `div` 2)
+
 checkExamples : List (Integer,ComplexBounds) -> List Integer -> List (List String) -> Bool
 checkExamples _ [] [["refusals","pass"]] = True
-checkExamples roots (example::rest) (["trace",test,"5",motifs,"16","512"]::rows) =
+checkExamples roots (example::rest) (["completed",observed]::["trace",test,"5",motifs,"16","512"]::rows) =
   let (values,remaining) = splitAt 32 rows in
-  test==show example && maybe False (>0) (parseInteger motifs) && length values==32 &&
+  test==show example && motifs==show expectedMotifs && observed==motifs && length values==32 &&
   all (\(index,value) => valueValid roots example index value) (zip [0..31] values) &&
   checkExamples roots rest remaining
 checkExamples _ _ _ = False

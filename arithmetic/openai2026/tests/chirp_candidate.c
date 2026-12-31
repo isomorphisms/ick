@@ -1,9 +1,21 @@
 #include "composition.h"
+#include "network.h"
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 
 enum { RECORDS=32, PRECISION=256, WORD_BYTES=33, CAPACITY=9 };
+
+/* Count successful returns across the link boundary independently of
+ * the producer's receipt. A failed call does not contribute work. */
+static uint64_t completed_frames;
+exact_status __real_frame_phase_network(exact_gaussian *, size_t, const phase_character_schedule *);
+exact_status __wrap_frame_phase_network(exact_gaussian *values, size_t roles,
+                                        const phase_character_schedule *schedule) {
+  exact_status result=__real_frame_phase_network(values,roles,schedule);
+  if (result==EXACT_OK) ++completed_frames;
+  return result;
+}
 
 static exact_status fixture(exact_gaussian *value,unsigned test,unsigned index) {
   int64_t real=0,imaginary=0;
@@ -58,6 +70,7 @@ int main(void) {
     for (unsigned index=0;index<RECORDS;++index)
       if (fixture(&input[index],example,index)) goto done;
     stages_seen seen={0};
+    completed_frames=0;
     exact_status status=composition_chirp(plan,input,RECORDS,output,RECORDS,&trace,observe,&seen);
     if (status!=EXACT_OK || seen.stages!=5 || trace.stages!=5 || !trace.motif_calls
         || trace.short_calls!=16 || trace.scalar_products!=4*4*RECORDS
@@ -65,6 +78,7 @@ int main(void) {
       fprintf(stderr,"chirp fixture %u returned %u with %u stages\n",example,status,seen.stages);
       goto done;
     }
+    printf("completed\t%" PRIu64 "\n",completed_frames);
     printf("trace\t%u\t%" PRIu64 "\t%" PRIu64 "\t%" PRIu64 "\t%" PRIu64 "\n",
            example,trace.stages,trace.motif_calls,trace.short_calls,trace.scalar_products);
     if (emit(example,output,RECORDS)) goto done;
