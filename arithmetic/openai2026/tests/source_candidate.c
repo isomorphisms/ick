@@ -4,6 +4,8 @@
 #include <stdio.h>
 #include <string.h>
 
+int observe_source_lines;
+
 enum { RECORDS=32, PRECISION=256, WORD_BYTES=33, CAPACITY=9 };
 
 static exact_status fixture(exact_gaussian *value,unsigned example,unsigned index) {
@@ -57,7 +59,10 @@ int main(void) {
       if (fixture(&input[index],example,index)) goto done;
     for (int opposite=0;opposite<2;++opposite) {
       observed_stages observed={0};
+      observe_source_lines=1;
+      printf("begin\t%u\t%d\n",example,opposite);
       exact_status status=composition_source_transform(plan,input,RECORDS,output,RECORDS,opposite,&trace,observe,&observed);
+      observe_source_lines=0;
       if (status!=EXACT_OK || observed.stages!=4 || trace.stages!=8 || trace.line_calls!=24
           || !trace.motif_calls || trace.short_calls!=16 || trace.scalar_products<=512
           || !trace.prepared_matrix_entries || !trace.allocated_limb_bytes || !trace.allocated_descriptor_bytes) {

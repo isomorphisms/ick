@@ -73,14 +73,51 @@ valueValid roots example opposite index ["source",test,direction,address,realTex
             realError*realError+imaginaryError*imaginaryError<bound*bound)
 valueValid _ _ _ _ _ = False
 
+-- The 3 by 5 sample occupies the full stride of the padded 4 by 8 box.
+-- Axis zero has eight lines, axis one has four. Compression reverses them.
+work : Integer -> Integer -> Integer -> Integer
+work direction source target =
+  let delta = 36 * (target - source)
+      terms = (precision * source + delta - 1) `div` delta in
+  if direction == 0
+    -- At radius 16*6 the open Gaussian window omits one endpoint
+    -- exactly once, since source and target are coprime.
+    then 2 * (2 * 16 * 6 * target - 1)
+    -- Two components, four error terms per iteration and one diagonal.
+    else 2 * source * (4 * (terms - 1) + 1)
+
+axisRows : Integer -> Integer -> Integer -> Integer -> Integer -> List (List String)
+axisRows direction axis count source target =
+  let (before,after) = if direction == 0 then (source,target) else (target,source) in
+  [ ["line",show direction,show axis,show index,show before,show after,
+     show (work direction source target)] | index <- [0 .. count - 1] ]
+
+schedule : List (List String)
+schedule = axisRows 0 0 8 3 4 ++ axisRows 0 1 4 5 8 ++
+           axisRows 1 1 4 5 8 ++ axisRows 1 0 8 3 4
+
+totalProducts : Integer
+totalProducts = 4*4*32 + 8*(work 0 3 4 + work 1 3 4) + 4*(work 0 5 8 + work 1 5 8)
+
+summary : Integer -> Integer -> List String
+summary example opposite =
+  -- Two forward and one inverse transforms of four records, two layers
+  -- per transform, all sixteen frame frequencies per layer.
+  let frames = the Integer (3*2*16) in
+  ["trace",show example,show opposite,"8",show (length schedule),show frames,"16",show totalProducts]
+
 checkExamples : List (Integer,(Bounds,Bounds)) -> List (Integer,Integer) -> List (List String) -> Bool
 checkExamples _ [] [["refusals","pass"]] = True
-checkExamples roots ((example,opposite)::rest) (["trace",test,direction,"8","24",motifs,"16",scalar]::rows) =
-  let (values,remaining) = splitAt 32 rows in
-  test==show example && direction==show opposite && maybe False (>0) (parseInteger motifs) &&
-  maybe False (>512) (parseInteger scalar) && length values==32 &&
-  all (\(index,value) => valueValid roots example opposite index value) (zip [0..31] values) &&
-  checkExamples roots rest remaining
+checkExamples roots ((example,opposite)::rest) (["begin",test,direction]::rows) =
+  let (events,records) = splitAt (length schedule) rows in
+  case records of
+    [] => False
+    (receipt::body) =>
+      let (values,remaining) = splitAt 32 body in
+      test==show example && direction==show opposite && events==schedule &&
+      receipt==summary example opposite && length values==32 &&
+      all (\(index,value) => valueValid roots example opposite index value) (zip [0..31] values) &&
+      checkExamples roots rest remaining
 checkExamples _ _ _ = False
 
 main : IO ()

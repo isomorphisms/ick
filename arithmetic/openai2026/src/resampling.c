@@ -1,6 +1,11 @@
 #include "certified_internal.h"
 #include <stdlib.h>
 #include <string.h>
+#ifdef OBSERVE_SOURCE_LINES
+#include <stdio.h>
+#include <inttypes.h>
+extern int observe_source_lines;
+#endif
 
 #define TRY(operation) do { status=(operation); if (status!=EXACT_OK) goto done; } while (0)
 struct resampling_plan {
@@ -311,7 +316,14 @@ exact_status resampling_tensor(resampling_plan *first,resampling_plan *second,in
         size_t address=box_address(prefix,axis ? line : position,axis ? position : line,tail,capacity0,capacity1,suffix);
         TRY(exact_copy(&input[position].real,&work[address].real)); TRY(exact_copy(&input[position].imaginary,&work[address].imaginary));
       }
+#ifdef OBSERVE_SOURCE_LINES
+      uint64_t previous_products=plan->work.ram_products;
+#endif
       TRY(opposite ? resampling_B0(plan,input,old_length,output,new_length) : resampling_A(plan,input,old_length,output,new_length));
+#ifdef OBSERVE_SOURCE_LINES
+      if (observe_source_lines) printf("line\t%u\t%u\t%u\t%u\t%u\t%" PRIu64 "\n",opposite,axis,line,old_length,new_length,
+             plan->work.ram_products-previous_products);
+#endif
       for (unsigned position=0;position<capacity;++position) {
         size_t address=box_address(prefix,axis ? line : position,axis ? position : line,tail,capacity0,capacity1,suffix);
         if (position<new_length) {

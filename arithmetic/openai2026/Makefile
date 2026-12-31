@@ -331,10 +331,10 @@ $(SOURCE_TRANSFORM_OUTPUT)/source:
 	mkdir -p $@
 
 $(SOURCE_TRANSFORM_OUTPUT)/candidate: $(SOURCE_TRANSFORM_SOURCES) $(CHIRP_HEADERS) | $(SOURCE_TRANSFORM_OUTPUT)/source
-	$(ICK_CC) $(FLAGS) -I$(CURDIR)/src $(SOURCE_TRANSFORM_SOURCES) -o $@
+	$(ICK_CC) $(FLAGS) -I$(CURDIR)/src -DOBSERVE_SOURCE_LINES $(SOURCE_TRANSFORM_SOURCES) -o $@
 
 $(SOURCE_TRANSFORM_OUTPUT)/wrong-scale: $(SOURCE_TRANSFORM_SOURCES) $(CHIRP_HEADERS) | $(SOURCE_TRANSFORM_OUTPUT)/source
-	$(ICK_CC) $(FLAGS) -I$(CURDIR)/src -DMUTANT_SOURCE_SCALE $(SOURCE_TRANSFORM_SOURCES) -o $@
+	$(ICK_CC) $(FLAGS) -I$(CURDIR)/src -DMUTANT_SOURCE_SCALE -DOBSERVE_SOURCE_LINES $(SOURCE_TRANSFORM_SOURCES) -o $@
 
 $(SOURCE_TRANSFORM_OUTPUT)/gate: $(SOURCE_TRANSFORM_GATE) $(RESAMPLING_GENERATED)/Reference.idr $(RESAMPLING_GENERATED)/ScalarGate.idr Makefile | $(SOURCE_TRANSFORM_OUTPUT)/source
 	cp $(filter %.idr,$^) $(SOURCE_TRANSFORM_OUTPUT)/source/
@@ -345,7 +345,15 @@ check-source-transform: identities $(SOURCE_TRANSFORM_OUTPUT)/candidate $(SOURCE
 	$(SOURCE_TRANSFORM_OUTPUT)/gate $(SOURCE_TRANSFORM_OUTPUT)/candidate.tsv
 	sha256sum $(SOURCE_TRANSFORM_SOURCES) $(CHIRP_HEADERS) $(SOURCE_TRANSFORM_OUTPUT)/source/*.idr $(ICK_CC) $(ORACLE_IDRIC) $(SOURCE_TRANSFORM_OUTPUT)/candidate $(SOURCE_TRANSFORM_OUTPUT)/candidate.tsv > $(SOURCE_TRANSFORM_OUTPUT)/identities.sha256
 
-mutants-source-transform: check-source-transform $(SOURCE_TRANSFORM_OUTPUT)/wrong-scale
+.PHONY: source-work-controls
+source-work-controls: check-source-transform
+	awk 'BEGIN {OFS="\t"} $$1=="trace" && $$2==0 && $$3==0 {$$6=1} {print}' $(SOURCE_TRANSFORM_OUTPUT)/candidate.tsv > $(SOURCE_TRANSFORM_OUTPUT)/wrong-work.tsv
+	awk 'BEGIN {OFS="\t"} NR==2 {$$7++} {print}' $(SOURCE_TRANSFORM_OUTPUT)/candidate.tsv > $(SOURCE_TRANSFORM_OUTPUT)/wrong-line.tsv
+	awk 'BEGIN {OFS="\t"} $$1=="source" && $$2==0 && $$3==0 && $$4==5 {sub(/0$$/,"1",$$5)} {print}' $(SOURCE_TRANSFORM_OUTPUT)/candidate.tsv > $(SOURCE_TRANSFORM_OUTPUT)/padding.tsv
+	awk 'BEGIN {OFS="\t"} $$1=="source" && $$2==2 && $$3==0 {forward[$$4]=$$5} $$1=="source" && $$2==2 && $$3==1 {$$5=forward[$$4]} {print}' $(SOURCE_TRANSFORM_OUTPUT)/candidate.tsv > $(SOURCE_TRANSFORM_OUTPUT)/opposite.tsv
+	for name in wrong-work wrong-line padding opposite; do status=0; $(SOURCE_TRANSFORM_OUTPUT)/gate $(SOURCE_TRANSFORM_OUTPUT)/$$name.tsv || status=$$?; test $$status -eq 9 || exit 1; done
+
+mutants-source-transform: source-work-controls $(SOURCE_TRANSFORM_OUTPUT)/wrong-scale
 	$(SOURCE_TRANSFORM_OUTPUT)/wrong-scale > $(SOURCE_TRANSFORM_OUTPUT)/wrong-scale.tsv
 	status=0; $(SOURCE_TRANSFORM_OUTPUT)/gate $(SOURCE_TRANSFORM_OUTPUT)/wrong-scale.tsv > $(SOURCE_TRANSFORM_OUTPUT)/wrong-scale.gate.stdout || status=$$?; echo $$status > $(SOURCE_TRANSFORM_OUTPUT)/wrong-scale.gate.status; test $$status -eq 9
 
