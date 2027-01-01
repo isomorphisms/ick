@@ -79,8 +79,49 @@ operand pairs for `+`, `-`, `equal`, and `less`, plus negation of
 all 512 payloads. The C oracle never computes the expected answer with a
 binary32 arithmetic operation or by calling the D quantizer.
 
-Passing these host tests does not establish compiler-native primitive E5M3,
-ARM code generation, or physical Android acceptance.
+### Checking how the result was computed
+
+[ai-ci #658](https://github.com/isomorphisms/ai-ci/issues/658) found that
+an intermediate binary16 rounding can give the correct code for **every**
+signed E5M3 sum and difference. The
+[representation job](../.github/workflows/dmd-representations.yml) builds
+two versions of the library with the rebuilt D compiler in each mode
+(debug and `-O -inline`). It applies [widen.patch](../dmd/qualification/representations/widen.patch)
+only to a temporary copy. The patch changes `E5M3.opBinary` to embed each
+operand in Float16, perform the Float16 operation and convert the rounded
+result back to E5M3. The library implements Float16 arithmetic with binary32
+instructions and a software half codec.
+
+Both versions must pass the C oracle and the same independent
+[grid](../dmd/qualification/representations/grid.pi) of 512 negations and
+1,048,576 binary results. Their output files must match byte for byte.
+The inverted infinity comparison still tests the grid's response to an
+incorrect result.
+
+[implementation.pi](../dmd/qualification/representations/implementation.pi)
+reads GNU objdump disassembly of the **same linked executables** that wrote
+those files. The [grid producer](../dmd/qualification/representations/emitted.d)
+keeps a named entry point per operation. Inlining remains enabled inside
+each entry point in the optimized build. The checker requires calls from
+`main` and follows direct calls and jumps across function boundaries.
+
+| Operation | Required observation in each mode |
+| --- | --- |
+| Direct `+` and `-` | Integer operations in the reachable bodies. Two finite-unit conversions or their inlined shifts, a 64-bit register sum and the ratio quantizer with power −17. |
+| Widened `+` and `-` | Reject each separately. Require `addss` or `subss` respectively and reachable half decoding and encoding. |
+| Negation, equality and less-than | Only the qualified integer instructions and helpers in both versions. |
+| Explicit Float16 product and quotient | Permit and require the half codec with `mulss` and `divss`. Check 1.5 times −2 and 1.5 divided by −2 separately from the grid. |
+
+Missing bodies, unresolved transfers and unrecognized direct arithmetic
+fail qualification. Only the assertion failure routine is treated as an
+external leaf. An unused copy of the integer adder can remain in a widened
+binary, so its presence alone cannot qualify either operator.
+
+This is a regression check for the current Linux x86-64 D backend. A change
+to instruction selection, helper boundaries or symbol spelling may require
+review against the saved binaries and disassembly. The check does not prove
+data flow for arbitrary machine code, compiler-native primitive E5M3, ARM
+code generation or physical Android acceptance.
 
 ## UE5M3 storage boundary
 
