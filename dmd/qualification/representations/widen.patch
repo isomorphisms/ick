@@ -1,0 +1,15 @@
+--- icky/imprecise.d
++++ icky/imprecise.d
+@@ -319,6 +319,10 @@
+     {
++        // Both formats have bias 15. Append seven zero fraction bits.
++        auto left = Float16.from_code(cast(ushort)(payload << 7));
++        auto right = Float16.from_code(cast(ushort)(other.payload << 7));
+         static if (operation == "+")
+-            return signed_e5m3_add(this, other);
++            auto rounded = left + right;
+         else
+-            return signed_e5m3_add(this, signed_e5m3_negate(other));
++            auto rounded = left - right;
++        return E5M3.from_float(rounded.to_float());
+     }
