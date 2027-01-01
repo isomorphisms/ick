@@ -2720,6 +2720,21 @@ ick_complex_cst_storage_parts (const_tree value, tree *radius, tree *angle)
   *angle = build_real (inner_type, angle_value);
 }
 
+/* Positive principal phase at which the requested Cartesian component
+   vanishes.  Round once to the storage format, as for a stored atan2.
+   Only that encoding and its negation designate the axis.  */
+
+tree
+ick_complex_axis_angle (tree inner_type, bool imagpart_p)
+{
+  if (imagpart_p)
+    return build_real_truncate (inner_type, dconst_pi ());
+
+  REAL_VALUE_TYPE half_pi;
+  real_ldexp (&half_pi, &dconst_pi (), -1);
+  return build_real_truncate (inner_type, half_pi);
+}
+
 /* Return semantic Cartesian components for a floating complex constant.
    Untagged constants already have that meaning.  A tagged physical pair is
    decoded here so native byte interpretation never leaks an untagged
@@ -2758,6 +2773,28 @@ ick_complex_cst_semantic_parts (const_tree value, tree *real, tree *imag)
     {
       mpfr_cos (cosine, theta, MPFR_RNDN);
       mpfr_sin (sine, theta, MPFR_RNDN);
+      /* Match extract_component when a byte image folds at compile time.
+	 A nonfinite radius keeps its ordinary trigonometric behavior.  */
+      if (mpfr_number_p (r))
+	{
+	  /* A freshly built physical constant can still have excess
+	     precision.  Compare the actual stored angle.  */
+	  REAL_VALUE_TYPE magnitude
+	    = real_value_truncate (TYPE_MODE (inner_type), TREE_REAL_CST (angle));
+	  magnitude.sign = 0;
+	  tree half_pi = ick_complex_axis_angle (inner_type, false);
+	  tree pi = ick_complex_axis_angle (inner_type, true);
+	  if (real_equal (&magnitude, &TREE_REAL_CST (half_pi)))
+	    {
+	      mpfr_set_zero (cosine, 1);
+	      mpfr_set_si (sine, mpfr_signbit (theta) ? -1 : 1, MPFR_RNDN);
+	    }
+	  else if (real_equal (&magnitude, &TREE_REAL_CST (pi)))
+	    {
+	      mpfr_set_si (cosine, -1, MPFR_RNDN);
+	      mpfr_set_zero (sine, mpfr_signbit (theta) ? -1 : 1);
+	    }
+	}
       mpfr_mul (x, r, cosine, MPFR_RNDN);
       mpfr_mul (y, r, sine, MPFR_RNDN);
     }

@@ -100,6 +100,56 @@ set_cartesian_components (double _Complex *value, double real,
   __imag__ *value = imaginary;
 }
 
+/* Raw slots exercise extraction independently of atan2 and constant
+   folding.  Use the immediate neighbors on either side to rule out a
+   tolerance, even for very small off-axis components.  */
+static double _Complex
+from_phase (double phase)
+{
+  double slots[2] = { 1.0, phase };
+  double _Complex value;
+  copy_bytes (&value, slots, sizeof value);
+  return value;
+}
+
+static int
+check_axes (void)
+{
+  volatile double zero = 0.0, one = 1.0;
+  double _Complex upper = bounce (__builtin_complex (zero, one));
+  double _Complex lower = bounce (__builtin_complex (zero, -one));
+  if (upper != 1.0i || !(lower == -1.0i)
+      || __real__ upper != 0.0 || __imag__ upper != 1.0
+      || __real__ lower != 0.0 || __imag__ lower != -1.0)
+    return 16;
+
+  const double quarter = 0x1.921fb54442d18p+0;
+  for (int sign = -1; sign <= 1; sign += 2)
+    {
+      double _Complex axis = from_phase (sign * 2 * quarter);
+      if (axis != -1.0 || __imag__ axis != 0.0
+	  || !!__builtin_signbit (__imag__ axis) != (sign < 0))
+	return 17;
+
+      double before = sign * 0x1.921fb54442d17p+0;
+      double after = sign * 0x1.921fb54442d19p+0;
+      if (!(__real__ from_phase (before) > 0.0)
+	  || !(__real__ from_phase (after) < 0.0)
+	  || !(sign * __imag__ from_phase (2 * before) > 0.0)
+	  || !(sign * __imag__ from_phase (2 * after) < 0.0))
+	return 18;
+    }
+
+  /* A double-precision phase comparison would miss this encoding.  */
+  float raw[2] = { 2.0f, -0x1.921fb6p+0f };
+  float _Complex single;
+  copy_bytes (&single, raw, sizeof single);
+  if (__real__ single != 0.0f || __imag__ single != -2.0f)
+    return 19;
+
+  return 0;
+}
+
 int
 main (void)
 {
@@ -234,5 +284,5 @@ main (void)
   if (!fold_object_bytes_to_semantic_constant ())
     return 15;
 
-  return 0;
+  return check_axes ();
 }
