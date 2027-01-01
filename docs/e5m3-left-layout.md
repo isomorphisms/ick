@@ -27,7 +27,15 @@ even, including subnormal/normal carry and finite/infinity overflow. FP16
 NaNs become the contract's positive canonical E5M3 NaN, `0xfc << 7`.
 Raw widening retains NaN payloads; numeric conversion may canonicalize them.
 
-Direct E5M3 multiplication remains rejected. The explicit experiment helper
+Numeric `-value` and `value.negate()` flip the sign of finite values,
+signed zeros and infinities. For every NaN they return `0x0fc`, the
+canonical positive quiet NaN. In either sign, fraction 1–3 encodes a signaling
+NaN and 4–7 a quiet NaN. All 14 encodings follow the same arithmetic rule.
+The storage operation `value.toggle_sign_bit()` preserves the fraction and
+exponent. It sends `0x0fc` to `0x1fc`. Only `0x1fc` among the 14 NaNs maps
+to `0x0fc` under both operations. Two toggles restore the exact storage word.
+
+Direct E5M3 multiplication and division remain rejected. The explicit experiment helper
 widen → established Float16 multiply → E5M3 narrow retains the existing
 promotion boundary, including both rounding steps. It is not a newly defined
 E5M3 multiplication operator. Comparisons are experimental numeric predicates,
@@ -35,11 +43,11 @@ with unordered NaNs and equal signed zeros, checked against decoded values.
 
 ## Exhaustive host qualification
 
-The owned IDK compiler built from base
-`45a65d8b8c8928843b1bdaa1e737ce8b5ae814e0` compiled and executed both debug
-and `-O -inline` BetterC qualifications. Both passed:
+The layout suite runs under the owned IDK compiler in debug and
+`-O -inline` BetterC builds. Its coverage includes
 
-- all 512 logical encodings: exact decode, FP16 payload, sign and negation;
+- all 512 logical encodings including exact decode, FP16 payload, raw sign
+  reversal, its inverse and numeric negation in both layouts;
 - all 65,536 storage words: accept exactly the 512 canonical words, preserve
   the output on rejection;
 - all 65,536 FP16 encodings: alternate and matched right-layout narrowing
@@ -50,11 +58,28 @@ and `-O -inline` BetterC qualifications. Both passed:
   positive finite rounding boundary, including underflow and overflow, for
   both signs. Expected tie outcomes are derived from code parity.
 
-Addition/subtraction comparisons deliberately reuse the established numerical
-implementation: they prove representation transport, not an independent proof
-of that implementation's arithmetic. The midpoint checks are an independent
-rounding oracle. FP16 exhaustiveness covers every representable FP16 input on
-both sides of those boundaries.
+The layout suite shares the integer adder between the two representations.
+The separate [grid emitter](../dmd/qualification/representations/emitted.d)
+uses the right layout by default and the left layout with
+`-version=LeftE5M3Layout`. Both emit logical codes for 512 negations and
+all ordered pairs of sums, differences, equalities and less-than comparisons.
+The two tables must match byte for byte. An
+[integer oracle](../dmd/qualification/representations/grid.pi) checks those
+results independently and must reject an inverted infinity comparison.
+The [instruction check](../dmd/qualification/representations/implementation.pi)
+follows the calls in the same x86-64 executables. Both layouts must reach
+the integer sum and quantizer. Each left-layout sum must also show its
+conversion to logical codes, either through the reference helper or through
+two inlined seven-bit shifts. This guards against testing the default
+layout twice. The separate Float16 control still has to produce the same
+table and fail the instruction check for both arithmetic operations.
+
+The layout suite also recompiles two deliberately faulty implementations.
+One loses odd ties during narrowing and the other uses raw sign reversal
+for numeric negation. Each must fail its own assertion.
+
+The [original host receipt](../dmd/qualification/e5m3-left/results/receipt.md)
+predates the numeric negation checks. It measured raw sign reversal.
 
 ## ARM/Thumb boundary comparison
 

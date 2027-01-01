@@ -63,11 +63,22 @@ struct LeftE5M3
             return from_code((reference() - other.reference()).code());
     }
 
-    LeftE5M3 negate() const
+    // A reversible storage operation, including signaling and quiet NaNs.
+    LeftE5M3 toggle_sign_bit() const
     {
         LeftE5M3 result;
         result.payload = cast(ushort)(payload ^ 0x8000u);
         return result;
+    }
+
+    LeftE5M3 negate() const
+    {
+        return is_nan() ? from_code(0x00fc) : toggle_sign_bit();
+    }
+
+    LeftE5M3 opUnary(string operation)() const if (operation == "-")
+    {
+        return negate();
     }
 
     bool is_nan() const { return (payload & 0x7fffu) > 0x7c00u; }
@@ -106,3 +117,4 @@ E5M3 narrow_half_to_right(Float16 value)
 
 static assert(LeftE5M3.sizeof == E5M3.sizeof && LeftE5M3.sizeof == 2);
 static assert(!__traits(compiles, LeftE5M3.init * LeftE5M3.init));
+static assert(!__traits(compiles, LeftE5M3.init / LeftE5M3.init));

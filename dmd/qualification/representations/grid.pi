@@ -1,0 +1,80 @@
+"""Consume emitted codes, independently using exact signed multiples of 2^-17."""
+from builtins import ValueError, abs
+from pathlib import Path
+from bisect import bisect_left
+import sys
+
+
+def units(code ∈ int) → int:
+    magnitude ∈ int ← code & 255
+    if magnitude >= 248:
+        return 1 << 48
+    if magnitude < 8:
+        return magnitude
+    return (8 + magnitude % 8) << (magnitude // 8 - 1)
+
+
+def number(code ∈ int) → int:
+    return -units(code) if code >= 256 else units(code)
+
+
+def addition(left ∈ int, right ∈ int, ladder ∈ list[int]) → int:
+    if (left & 255) > 248 or (right & 255) > 248:
+        return 252
+    if (left & 255) == 248 and (right & 255) == 248 and left != right:
+        return 252
+    total ∈ int ← number(left) + number(right)
+    if total == 0:
+        return 256 if left == 256 and right == 256 else 0
+    sign ∈ int ← 256 if total < 0 else 0
+    size ∈ int ← int(abs(total))
+    if size >= (63488 << 17):
+        return sign + 248
+    upper ∈ int ← int(bisect_left(ladder, size))
+    if upper == 248:
+        return sign + 247
+    below ∈ int ← size - ladder[upper - 1]
+    above ∈ int ← ladder[upper] - size
+    if below < above or (below == above and upper % 2 == 1):
+        return sign + upper - 1
+    return sign + upper
+
+
+def check(data ∈ bytes) → None:
+    if len(data) != 512 * (2 + 512 * 8):
+        raise ValueError("incorrect table length")
+    ladder ∈ list[int] ← []
+    for index in range(248):
+        ladder.append(units(index))
+    pos ∈ int ← 0
+    for left in range(512):
+        negative ∈ int ← 252 if (left & 255) > 248 else left ^ 256
+        if int(data[pos]) + 256 * int(data[pos+1]) != negative:
+            raise ValueError("negation " + str(left))
+        pos ← pos + 2
+        for right in range(512):
+            ordered ∈ bool ← (left & 255) <= 248 and (right & 255) <= 248
+            equal ∈ int ← 1 if ordered and number(left) == number(right) else 0
+            less ∈ int ← 1 if ordered and number(left) < number(right) else 0
+            expected ∈ list[int] ← [addition(left,right,ladder),addition(left,right ^ 256,ladder),equal,less]
+            for operation in range(4):
+                if int(data[pos]) + 256 * int(data[pos+1]) != expected[operation]:
+                    raise ValueError(str(left) + " " + str(right) + " " + str(operation))
+                pos ← pos + 2
+
+
+arguments ∈ list[str] ← sys.argv
+data ∈ bytes ← Path(arguments[1]).read_bytes()
+check(data)
+# Change only the last ordered comparison between opposite infinities.
+position ∈ int ← 504 * (2 + 512 * 8) + 2 + 248 * 8 + 6
+if int(data[position]) != 1:
+    raise ValueError("missing ordered endpoint")
+try:
+    check(data[:position] + b"\x00" + data[position+1:])
+except ValueError as problem:
+    if str(problem) != "504 248 3":
+        raise ValueError("unexpected diagnostic")
+    print("PASS 512 negations, 1048576 binary results and rejected signed endpoint")
+else:
+    raise ValueError("accepted changed endpoint")

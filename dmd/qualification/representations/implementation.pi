@@ -1,0 +1,176 @@
+"""Check the linked x86-64 grid producers. Input is GNU objdump, demangled as D."""
+from builtins import ValueError
+from pathlib import Path
+import re
+import sys
+
+adder ∈ str ← "icky.imprecise.signed_e5m3_add(icky.imprecise.E5M3, icky.imprecise.E5M3)"
+quantizer ∈ str ← "icky.imprecise.signed_e5m3_quantize_ratio(bool, ulong, ulong, int)"
+integer_ops ∈ list[str] ← (
+    "add and bt call cmp dec div inc ja jae jb jbe je jg jge jl jle jmp jne jns js "
+    "lea leave mov movsx movzx neg nop or pop push ret sar seta setb sete setne shl shr sub test xor"
+).split()
+
+
+def parse(path ∈ str) → dict[str, list[str]]:
+    assembly ∈ str ← Path(path).read_text()
+    if not assembly.count("file format elf64-x86-64"):
+        raise ValueError("expected GNU objdump of a linked x86-64 ELF")
+    functions ∈ dict[str, list[str]] ← {}
+    name ∈ str ← ""
+    lines ∈ list[str] ← assembly.splitlines()
+    for line in lines:
+        if re.fullmatch(r"[0-9a-f]+ <.+>:", line):
+            name ← line[int(line.index("<")) + 1:-2]
+            if functions.__contains__(name):
+                raise ValueError("ambiguous symbol " + name)
+            functions[name] ← []
+        elif not line.strip() or str(line.strip()) == "...":
+            continue
+        elif line.startswith("Disassembly of section "):
+            name ← ""
+        elif name:
+            if not re.match(r"^\s*[0-9a-f]+:\s+\S", line):
+                raise ValueError("malformed instruction " + line)
+            instruction ∈ str ← line[int(line.index(":")) + 1:].strip()
+            functions[name].append(" ".join(instruction.removeprefix("rex ").split()))
+    return functions
+
+
+def callee(caller ∈ str, instruction ∈ str) → str:
+    fields ∈ list[str] ← instruction.split()
+    op ∈ str ← fields[0]
+    if op != "call" and not op.startswith("j"):
+        return ""
+    if not re.fullmatch(r"\w+\s+[0-9a-f]+ <.+>", instruction):
+        raise ValueError(caller + " has unresolved transfer " + instruction)
+    target ∈ str ← instruction[int(instruction.index("<")) + 1:-1]
+    if op != "call" and target.startswith(caller + "+0x"):
+        return ""
+    if target == "__assert_fail@plt":
+        return ""
+    return target
+
+
+def reachable(functions ∈ dict[str, list[str]], root ∈ str) → dict[str, str]:
+    # Read every instruction in each body, including both sides of branches.
+    # A tail jump to a different function carries the same obligation as a call.
+    paths ∈ dict[str, str] ← {root: root}
+    pending ∈ list[str] ← [root]
+    while pending:
+        name ∈ str ← pending.pop()
+        if not functions.get(name):
+            raise ValueError("missing body on " + paths[name])
+        for instruction in functions[name]:
+            target ∈ str ← callee(name, instruction)
+            if target and not paths.get(target):
+                paths[target] ← paths[name] + " -> " + target
+                pending.append(target)
+    return paths
+
+
+def check_sum(functions ∈ dict[str, list[str]], paths ∈ dict[str, str]) → None:
+    # Both operators use the same signed sum. Count two finite-unit calls
+    # or their inlined 64-bit shifts before the add. Exclude stack adjustment.
+    if not paths.get(adder) or not paths.get(quantizer):
+        raise ValueError("missing signed adder or ratio quantizer")
+    units ∈ int ← 0
+    addition ∈ str ← ""
+    power ∈ bool ← False
+    reg ∈ str ← r"r(?:[abcd]x|[sd]i|[89]|1[0-5])"
+    for instruction in functions[adder]:
+        target ∈ str ← callee(adder, instruction)
+        if target == "icky.imprecise.signed_e5m3_finite_units(ushort)" or re.fullmatch("shl " + reg + ",cl", instruction):
+            units ← units + 1
+        if units == 2 and re.fullmatch("add " + reg + "," + reg, instruction):
+            addition ← instruction
+        if addition and re.fullmatch(r"mov \w+,0xffffffef", instruction):  # -17
+            power ← True
+        if power and target == quantizer:
+            print("  ", paths[adder], addition, "->", quantizer, "power=-17")
+            return
+    raise ValueError("missing finite integer sum followed by quantization on " + paths[adder])
+
+
+def implementation(functions ∈ dict[str, list[str]], root ∈ str, arithmetic ∈ str, left_layout ∈ bool) → str:
+    paths ∈ dict[str, str] ← reachable(functions, root)
+    unexpected ∈ str ← ""
+    floating ∈ str ← ""
+    for name in paths:
+        layout_helper ∈ bool ← left_layout and bool(re.match(
+            r"icky\.experimental\.e5m3_left\.LeftE5M3\.(code|from_code|reference|signbit|"
+            r"is_zero|is_nan|less|equal|negate|toggle_sign_bit|opUnary!|opBinary!)\(", name))
+        if name != root and not layout_helper and not re.match(
+                r"icky\.imprecise\.(signed_e5m3_(add|negate|signbit|is_zero|is_nan|is_infinite|"
+                r"zero|nan|infinity|finite_units|floor_log2|ratio_less_than_power|round_ratio_even|quantize_ratio)"
+                r"|E5M3\.(code|from_code|less|equal|opUnary!|opBinary!))\(",
+                name):
+            unexpected ← paths[name]
+        for instruction in functions[name]:
+            fields ∈ list[str] ← instruction.split()
+            if not integer_ops.count(fields[0]):
+                unexpected ← paths[name] + " " + instruction
+            if fields[0] == arithmetic and (name == root or name.startswith("icky.imprecise.Quantized!(0).")):
+                floating ← paths[name] + " " + instruction
+
+    # Require the operation itself AND the software half codec on this path.
+    # Errors, unknown instructions or a missing integer witness never suffice.
+    decode ∈ str ← "icky.imprecise.decode_half(ushort)"
+    encode ∈ str ← "icky.imprecise.encode_half(float)"
+    if floating and paths.get(decode) and paths.get(encode):
+        print("  ", floating, "with decode_half and encode_half")
+        return "Float16"
+    if unexpected:
+        raise ValueError("unqualified helper or instruction on " + unexpected)
+    if root == "grid_add" or root == "grid_subtract":
+        check_sum(functions, paths)
+    return "integer"
+
+
+def violations(path ∈ str, left_layout ∈ bool) → list[str]:
+    print("Inspecting", path)
+    functions ∈ dict[str, list[str]] ← parse(path)
+    if left_layout:
+        # Require actual left-layout decoding in both sums. In an inlined
+        # build the helper calls become seven-bit right shifts.
+        for op in ["grid_add", "grid_subtract"]:
+            shifts ∈ int ← 0
+            for instruction in functions[op]:
+                if re.fullmatch(r"s[ah]r \w+,0x7", instruction):
+                    shifts ← shifts + 1
+            if shifts < 2 and not reachable(functions, op).get("icky.experimental.e5m3_left.LeftE5M3.reference() const"):
+                raise ValueError("missing left-layout decode in " + op)
+    calls ∈ list[str] ← []
+    for instruction in functions["main"]:
+        if instruction.startswith("call "):
+            calls.append(callee("main", instruction))
+
+    operations ∈ dict[str, str] ← {
+        "grid_add": "addss", "grid_subtract": "subss",
+        "grid_negate": "", "grid_equal": "", "grid_less": "",
+        "explicit_product": "mulss", "explicit_quotient": "divss"
+    }
+    rejected ∈ list[str] ← []
+    for root in operations:
+        if not calls.count(root):
+            raise ValueError("main does not call " + root)
+        observed ∈ str ← implementation(functions, root, operations[root], left_layout)
+        if root.startswith("explicit_"):
+            if observed != "Float16":
+                raise ValueError("missing explicit widening in " + root)
+        elif observed == "Float16":
+            print("REJECT", root, "implicit Float16")
+            rejected.append(root)
+            continue
+        print("ACCEPT", root, observed)
+    return rejected
+
+
+args ∈ list[str] ← sys.argv
+if violations(args[1], False):
+    raise ValueError("direct implementation widened")
+if violations(args[2], False) != ["grid_add", "grid_subtract"]:
+    raise ValueError("expected implicit Float16 in both arithmetic operations")
+if violations(args[3], True):
+    raise ValueError("left implementation widened")
+print("PASS direct signed operations, rejected both widened operators, allowed explicit Float16 products and quotients")

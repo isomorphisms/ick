@@ -28,6 +28,15 @@ check:
 	$(MAKE) -f "$(SELF)" snapshot VIEW=integrated
 
 # GNU Make prints each invocation. Preserve its exact arguments with each result.
+define reject
+	printf '%s\n' '$(call COMPILE,$(1)-$(3),$(2),$(DIR)/$(3).d)' > "$(DIR)/$(1)-$(3).command"
+	$(call COMPILE,$(1)-$(3),$(2),$(DIR)/$(3).d)
+	"$(DIR)/$(1)-$(3)" > "$(DIR)/$(1)-$(3).log" 2>&1; printf '%s\n' "$$?" > "$(DIR)/$(1)-$(3).status"
+	grep -Fx 134 "$(DIR)/$(1)-$(3).status"
+	grep -E 'acceptance[.]d:[0-9]+: .*$(4)' "$(DIR)/$(1)-$(3).log"
+	sha256sum "$(DIR)/$(1)-$(3)" "$(DIR)/$(1)-$(3).log" >> "$(DIR)/outputs.sha256"
+endef
+
 define exercise
 	printf '%s\n' '$(call COMPILE,$(1),$(2),$(DIR)/$(LAYOUT))' > "$(DIR)/$(1).command"
 	$(call COMPILE,$(1),$(2),$(DIR)/$(LAYOUT))
@@ -36,21 +45,20 @@ define exercise
 	grep -Fx 'PASS: all 65536 FP16 inputs and all 65536 storage validation inputs' "$(DIR)/$(1).log"
 	grep -Fx 'PASS: all 512 values; all 262144 pairs for add/sub/explicit-half-multiply and six comparisons' "$(DIR)/$(1).log"
 	grep -Fx 'PASS: 1488 binary32 rounding-boundary neighbours and ties; NaN normalization stays specified' "$(DIR)/$(1).log"
-	printf '%s\n' '$(call COMPILE,$(1)-bad,$(2),$(DIR)/e5m3_left.d)' > "$(DIR)/$(1)-bad.command"
-	$(call COMPILE,$(1)-bad,$(2),$(DIR)/e5m3_left.d)
-	"$(DIR)/$(1)-bad" > "$(DIR)/$(1)-bad.log" 2>&1; printf '%s\n' "$$?" > "$(DIR)/$(1)-bad.status"
-	grep -Fx 134 "$(DIR)/$(1)-bad.status"
-	grep -E 'acceptance[.]d:[0-9]+: .*actual.*==.*expected' "$(DIR)/$(1)-bad.log"
-	sha256sum "$(DIR)/$(1)" "$(DIR)/$(1)-bad" "$(DIR)/$(1).log" "$(DIR)/$(1)-bad.log" >> "$(DIR)/outputs.sha256"
+	sha256sum "$(DIR)/$(1)" "$(DIR)/$(1).log" >> "$(DIR)/outputs.sha256"
+	$(call reject,$(1),$(2),ties,actual.*==.*expected)
+	$(call reject,$(1),$(2),sign,negated.*==.*expectedNegation)
 endef
 
 snapshot:
 	mkdir "$(DIR)"
 	git archive -o "$(DIR)/sources.tar" "$$(cat "$(OUT)/$(VIEW).tree")" $(SCALAR) $(LAYOUT) $(CASE)
 	tar -xf "$(DIR)/sources.tar" -C "$(DIR)"
-	sed 's/ || (remainder == 64u \&\& (rounded \& 0x0080u))//' "$(DIR)/$(LAYOUT)" > "$(DIR)/e5m3_left.d"
-	! cmp -s "$(DIR)/$(LAYOUT)" "$(DIR)/e5m3_left.d"
-	sha256sum "$(DIR)/$(SCALAR)" "$(DIR)/$(LAYOUT)" "$(DIR)/$(CASE)" "$(DIR)/e5m3_left.d" > "$(DIR)/sources.sha256"
+	sed 's/ || (remainder == 64u \&\& (rounded \& 0x0080u))//' "$(DIR)/$(LAYOUT)" > "$(DIR)/ties.d"
+	sed 's/return is_nan() ? from_code(0x00fc) : toggle_sign_bit();/return toggle_sign_bit();/' "$(DIR)/$(LAYOUT)" > "$(DIR)/sign.d"
+	! cmp -s "$(DIR)/$(LAYOUT)" "$(DIR)/ties.d"
+	! cmp -s "$(DIR)/$(LAYOUT)" "$(DIR)/sign.d"
+	sha256sum "$(DIR)/$(SCALAR)" "$(DIR)/$(LAYOUT)" "$(DIR)/$(CASE)" "$(DIR)/ties.d" "$(DIR)/sign.d" > "$(DIR)/sources.sha256"
 	$(call exercise,debug,)
 	$(call exercise,optimized,-O -inline)
 	cmp "$(DIR)/debug.log" "$(DIR)/optimized.log"

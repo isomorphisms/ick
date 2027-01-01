@@ -21,7 +21,7 @@ extern(C) int main()
         bool accepted = LeftE5M3.try_from_storage(cast(ushort)raw, before);
         assert(accepted == ((raw & 0x7fu) == 0));
         if (accepted) assert(before.storage() == raw);
-        else assert(before.code() == 0x123);
+        else assert(before.storage() == (0x123u << 7));
 
         auto half = Float16.from_code(cast(ushort)raw);
         auto actual = LeftE5M3.narrow(half);
@@ -44,7 +44,16 @@ extern(C) int main()
         assert(left.code() == right.code());
         assert(bits(left.widen().to_float()) == bits(right.to_float()));
         assert(left.widen().code() == a << 7);
-        assert(left.negate().code() == (a ^ 0x100u));
+        auto toggled = left.toggle_sign_bit();
+        assert(toggled.storage() == (left.storage() ^ 0x8000u));
+        assert(toggled.toggle_sign_bit().storage() == left.storage());
+
+        auto negated = -left;
+        canonical(negated);
+        uint expectedNegation = (a & 0xffu) > 0xf8u ? 0xfcu : a ^ 0x100u;
+        assert(negated.code() == expectedNegation);
+        assert(negated.code() == (-right).code());
+        assert(left.negate().storage() == negated.storage());
         assert(left.signbit() == ((a & 0x100u) != 0));
         assert(LeftE5M3.narrow(left.widen()).code() ==
                E5M3.from_float(right.to_float()).code());
@@ -67,6 +76,8 @@ extern(C) int main()
             assert(product.code() == referenceProduct.code());
 
             float av = right.to_float(), bv = r.to_float();
+            assert(left.equal(l) == right.equal(r));
+            assert(left.less(l) == right.less(r));
             assert(left.equal(l) == (av == bv));
             assert(left.less(l) == (av < bv));
             assert(l.less(left) == (av > bv));

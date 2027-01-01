@@ -32,6 +32,14 @@ jobs:
           # Local merge-tree needs the base and head history. Keep HEAD exact.
           fetch-depth: 0
 
+      - name: Check out the independent table reader's checked Ithon runtime
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: dilapidated-shed/ithon
+          ref: d6e83969f82512e920fb17b44326cb54f31d015c
+          path: .ithon-grid
+          persist-credentials: false
+
       - name: Install host compilers
         run: |
           sudo apt-get update
@@ -71,22 +79,71 @@ jobs:
           test -f "$runtime_import/object.d"
           printf 'RUNTIME_IMPORT=%s\n' "$runtime_import" >> "$GITHUB_ENV"
 
-      - name: Execute rebuilt DMD output with and without optimization
+      - name: Compare direct and widened signed E5M3 in rebuilt DMD output
         shell: bash
         run: |
           set -euo pipefail
+          q=dmd/qualification/representations
+          out=.representation-build
+          git rev-parse HEAD
+          uname -ms
+          objdump --version
+          sha256sum "$DMD_BIN" "$out/oracle.o"
+          mkdir -p "$out/wide/icky"
+          patch --batch --forward --fuzz=0 -o "$out/wide/icky/imprecise.d" \
+            dmd/library/icky/imprecise.d "$q/widen.patch"
+          sha256sum dmd/library/icky/imprecise.d "$out/wide/icky/imprecise.d"
           for mode in debug optimized; do
             flags=()
             if [ "$mode" = optimized ]; then flags=(-O -inline); fi
+            for variant in direct wide; do
+              lib=dmd/library
+              if [ "$variant" = wide ]; then lib="$out/wide"; fi
+              prefix="$out/$mode-$variant"
+              echo "=== $mode $variant ${flags[*]:-no optimization} ==="
+              "$DMD_BIN" -betterC -I"$RUNTIME_IMPORT" -I"$lib" -Idmd/library "${flags[@]}" \
+                "$lib/icky/imprecise.d" dmd/library/icky/circle.d \
+                dmd/library/icky/packed.d dmd/library/icky/packed_memory.d \
+                "$q/acceptance.d" "$out/oracle.o" -of="$prefix-acceptance"
+              "$prefix-acceptance"
+              "$DMD_BIN" -betterC -I"$RUNTIME_IMPORT" -I"$lib" "${flags[@]}" \
+                "$lib/icky/imprecise.d" "$q/emitted.d" -of="$prefix-grid"
+              "$prefix-grid" > "$prefix.bin"
+              objdump -d -M intel --demangle=dlang --no-show-raw-insn \
+                "$prefix-grid" > "$prefix.asm"
+              sha256sum "$prefix-acceptance" "$prefix-grid" "$prefix.bin" "$prefix.asm"
+              .ithon-grid/ithon "$q/grid.pi" "$prefix.bin"
+            done
+            cmp "$out/$mode-direct.bin" "$out/$mode-wide.bin"
+            prefix="$out/$mode-left"
             "$DMD_BIN" -betterC -I"$RUNTIME_IMPORT" -Idmd/library "${flags[@]}" \
-              dmd/library/icky/imprecise.d dmd/library/icky/circle.d \
-              dmd/library/icky/packed.d dmd/library/icky/packed_memory.d \
-              dmd/qualification/representations/acceptance.d \
-              .representation-build/oracle.o -of=".representation-build/dmd-$mode"
-            ".representation-build/dmd-$mode"
+              -version=LeftE5M3Layout dmd/library/icky/imprecise.d \
+              dmd/library/icky/experimental/e5m3_left.d "$q/emitted.d" -of="$prefix-grid"
+            "$prefix-grid" > "$prefix.bin"
+            objdump -d -M intel --demangle=dlang --no-show-raw-insn \
+              "$prefix-grid" > "$prefix.asm"
+            sha256sum "$prefix-grid" "$prefix.bin" "$prefix.asm"
+            .ithon-grid/ithon "$q/grid.pi" "$prefix.bin"
+            cmp "$out/$mode-direct.bin" "$prefix.bin"
+            .ithon-grid/ithon "$q/implementation.pi" \
+              "$out/$mode-direct.asm" "$out/$mode-wide.asm" "$prefix.asm"
           done
 
-      - name: Check signed E5M3 layouts and require the odd-tie mutant to fail
+      - name: Preserve the signed E5M3 executables, grids and disassembly
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: signed-e5m3-${{ github.run_id }}
+          path: |
+            .representation-build/*-grid
+            .representation-build/*.bin
+            .representation-build/*.asm
+            .representation-build/wide/icky/imprecise.d
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Check signed E5M3 layouts and reject lost odd ties and raw numeric negation
         if: github.event_name == 'pull_request' && github.base_ref == 'idk'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -268,6 +325,9 @@ jobs:
           cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
           PASS: rebuilt Icky DMD compiles and executes the compact D representations.
           PASS: debug and optimized output agree with the existing C oracle.
+          PASS: both E5M3 implementations matched the independent grid in both modes.
+          PASS: x86-64 inspection rejected implicit Float16 add/subtract and allowed
+          explicit Float16 multiplication and division in both modes.
           PASS: scalar payloads, midpoint neighbours, domain rejection and requantization.
           PASS: Circle96 oracle and finite geometry laws at 96/192/240/360/720 positions.
           PASS: unsupported arithmetic formats, direct UE5M3 arithmetic, and mixed categories fail source type checking.
