@@ -29,6 +29,14 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
 
+      - name: Check out the independent table reader's checked Ithon runtime
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: dilapidated-shed/ithon
+          ref: d6e83969f82512e920fb17b44326cb54f31d015c
+          path: .ithon-grid
+          persist-credentials: false
+
       - name: Install host compilers
         run: |
           sudo apt-get update
@@ -81,6 +89,11 @@ jobs:
               dmd/qualification/representations/acceptance.d \
               .representation-build/oracle.o -of=".representation-build/dmd-$mode"
             ".representation-build/dmd-$mode"
+            "$DMD_BIN" -betterC -I"$RUNTIME_IMPORT" -Idmd/library "${flags[@]}" \
+              dmd/library/icky/imprecise.d dmd/qualification/representations/emitted.d \
+              -of=".representation-build/emitted-$mode"
+            ".representation-build/emitted-$mode" > ".representation-build/$mode.bin"
+            .ithon-grid/ithon dmd/qualification/representations/grid.pi ".representation-build/$mode.bin"
           done
 
       - name: Reject invalid packed-memory source shapes
