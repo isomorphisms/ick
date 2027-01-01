@@ -8,7 +8,7 @@ adder ∈ str ← "icky.imprecise.signed_e5m3_add(icky.imprecise.E5M3, icky.impr
 quantizer ∈ str ← "icky.imprecise.signed_e5m3_quantize_ratio(bool, ulong, ulong, int)"
 integer_ops ∈ list[str] ← (
     "add and bt call cmp dec div inc ja jae jb jbe je jg jge jl jle jmp jne jns js "
-    "lea leave mov movsx movzx neg nop or pop push ret sar setb sete setne shl shr sub test xor"
+    "lea leave mov movsx movzx neg nop or pop push ret sar seta setb sete setne shl shr sub test xor"
 ).split()
 
 
@@ -92,12 +92,15 @@ def check_sum(functions ∈ dict[str, list[str]], paths ∈ dict[str, str]) → 
     raise ValueError("missing finite integer sum followed by quantization on " + paths[adder])
 
 
-def implementation(functions ∈ dict[str, list[str]], root ∈ str, arithmetic ∈ str) → str:
+def implementation(functions ∈ dict[str, list[str]], root ∈ str, arithmetic ∈ str, left_layout ∈ bool) → str:
     paths ∈ dict[str, str] ← reachable(functions, root)
     unexpected ∈ str ← ""
     floating ∈ str ← ""
     for name in paths:
-        if name != root and not re.match(
+        layout_helper ∈ bool ← left_layout and bool(re.match(
+            r"icky\.experimental\.e5m3_left\.LeftE5M3\.(code|from_code|reference|signbit|"
+            r"is_zero|is_nan|less|equal|negate|toggle_sign_bit|opUnary!|opBinary!)\(", name))
+        if name != root and not layout_helper and not re.match(
                 r"icky\.imprecise\.(signed_e5m3_(add|negate|signbit|is_zero|is_nan|is_infinite|"
                 r"zero|nan|infinity|finite_units|floor_log2|ratio_less_than_power|round_ratio_even|quantize_ratio)"
                 r"|E5M3\.(code|from_code|less|equal|opUnary!|opBinary!))\(",
@@ -124,9 +127,19 @@ def implementation(functions ∈ dict[str, list[str]], root ∈ str, arithmetic 
     return "integer"
 
 
-def violations(path ∈ str) → list[str]:
+def violations(path ∈ str, left_layout ∈ bool) → list[str]:
     print("Inspecting", path)
     functions ∈ dict[str, list[str]] ← parse(path)
+    if left_layout:
+        # Require actual left-layout decoding in both sums. In an inlined
+        # build the helper calls become seven-bit right shifts.
+        for op in ["grid_add", "grid_subtract"]:
+            shifts ∈ int ← 0
+            for instruction in functions[op]:
+                if re.fullmatch(r"s[ah]r \w+,0x7", instruction):
+                    shifts ← shifts + 1
+            if shifts < 2 and not reachable(functions, op).get("icky.experimental.e5m3_left.LeftE5M3.reference() const"):
+                raise ValueError("missing left-layout decode in " + op)
     calls ∈ list[str] ← []
     for instruction in functions["main"]:
         if instruction.startswith("call "):
@@ -141,7 +154,7 @@ def violations(path ∈ str) → list[str]:
     for root in operations:
         if not calls.count(root):
             raise ValueError("main does not call " + root)
-        observed ∈ str ← implementation(functions, root, operations[root])
+        observed ∈ str ← implementation(functions, root, operations[root], left_layout)
         if root.startswith("explicit_"):
             if observed != "Float16":
                 raise ValueError("missing explicit widening in " + root)
@@ -154,8 +167,10 @@ def violations(path ∈ str) → list[str]:
 
 
 args ∈ list[str] ← sys.argv
-if violations(args[1]):
+if violations(args[1], False):
     raise ValueError("direct implementation widened")
-if violations(args[2]) != ["grid_add", "grid_subtract"]:
+if violations(args[2], False) != ["grid_add", "grid_subtract"]:
     raise ValueError("expected implicit Float16 in both arithmetic operations")
+if violations(args[3], True):
+    raise ValueError("left implementation widened")
 print("PASS direct signed operations, rejected both widened operators, allowed explicit Float16 products and quotients")

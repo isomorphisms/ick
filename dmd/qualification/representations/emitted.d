@@ -1,6 +1,12 @@
 module emitted;
 
-import icky.imprecise;
+version (LeftE5M3Layout)
+{
+    import icky.imprecise : Float16;
+    import icky.experimental.e5m3_left : E5M3 = LeftE5M3;
+}
+else
+    import icky.imprecise;
 
 nothrow @nogc:
 extern(C) int putchar(int value);
@@ -41,13 +47,19 @@ extern(C) bool grid_less(E5M3 left, E5M3 right)
 extern(C) ushort explicit_product(E5M3 left, E5M3 right)
 {
     pragma(inline, false);
-    return (Float16.from_float(left.to_float()) * Float16.from_float(right.to_float())).code();
+    version (LeftE5M3Layout)
+        return (left.widen() * right.widen()).code();
+    else
+        return (Float16.from_float(left.to_float()) * Float16.from_float(right.to_float())).code();
 }
 
 extern(C) ushort explicit_quotient(E5M3 left, E5M3 right)
 {
     pragma(inline, false);
-    return (Float16.from_float(left.to_float()) / Float16.from_float(right.to_float())).code();
+    version (LeftE5M3Layout)
+        return (left.widen() / right.widen()).code();
+    else
+        return (Float16.from_float(left.to_float()) / Float16.from_float(right.to_float())).code();
 }
 
 private void word(uint value)
